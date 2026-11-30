@@ -73,3 +73,11 @@ resource "aws_route" "eks_to_voters" {
   destination_cidr_block    = data.terraform_remote_state.vpc.outputs.vpc_cidr_block
   vpc_peering_connection_id = aws_vpc_peering_connection.eks.id
 }
+
+# The EKS cluster's ingress domain's private hosted zone. In this VPC the ingress host names, e.g. vault.<domain>,
+# resolve to the ingress load balancer's private IP addresses, reached through the peering connection, rather than its
+# public ones, which only allow the machine that set up the EKS cluster
+resource "aws_route53_zone_association" "eks_ingress" {
+  zone_id = var.ingress_private_zone_id
+  vpc_id  = data.terraform_remote_state.vpc.outputs.vpc_id
+}

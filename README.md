@@ -100,7 +100,7 @@ The AWS infrastructure is created by [tofu-controller](https://github.com/flux-i
 | Terraform | Module | Creates | Depends on |
 | --- | --- | --- | --- |
 | `voters-vpc` | `infra/aws/vpc` | VPC, `10.1.0.0/16`, with public and private subnets in two availability zones, no NAT gateway | |
-| `voters-peering` | `infra/aws/peering` | Peering with the EKS cluster's VPC, routes both ways and DNS resolution of private names | `voters-vpc` |
+| `voters-peering` | `infra/aws/peering` | Peering with the EKS cluster's VPC, routes both ways and DNS resolution of private names. Associates the VPC with the EKS ingress domain's private hosted zone, so the ingress host names resolve to the load balancer's private IP addresses | `voters-vpc` |
 | `voters-db` | `infra/aws/db` | RDS PostgreSQL 15 in the private subnets, reachable from the voters and EKS VPCs | `voters-vpc` |
 | `voters-data-volume` | `infra/aws/data-volume` | EBS volume for the data, in the manager VM's availability zone | `voters-vpc` |
 | `voters-mgr-vm` | `infra/aws/mgr-vm` | Manager VM in a public subnet, with the data volume at `/data`, SSH from the EKS cluster's `ssh_cidrs` | `voters-vpc`, `voters-db`, `voters-data-volume` |
