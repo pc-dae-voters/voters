@@ -93,6 +93,10 @@ From `voters/`:
 
 Or see `voters-api/README.md` for `mvn spring-boot:run`, Swagger/OpenAPI, etc.
 
+## Quick start (kind)
+
+The database, API and web UI can be deployed to a kind cluster, with a subset of the data, using GitOps from the [aws-eks-voters](https://github.com/pc-dae-gitops/aws-eks-voters) cluster repository's `local-cluster/apps/inputs/apps.yaml`. Build the images with `./bin/kind-build-images.sh`, see [deploy/kind/README.md](deploy/kind/README.md).
+
 ## Quick start (AWS)
 
 The AWS infrastructure is created by [tofu-controller](https://github.com/flux-iac/tofu-controller) running on an EKS cluster, created and set up by the [mac-k8s](https://github.com/pc-dae-gitops/mac-k8s) scripts using the [aws-eks-voters](https://github.com/pc-dae-gitops/aws-eks-voters) cluster repository. Its `target-cluster/flux/voters-infra.yaml` deploys the `Terraform` objects in `infra/aws/flux` from this repository:

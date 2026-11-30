@@ -1,0 +1,96 @@
+# PostgreSQL with the voters schema, the voters-db image, see db/Dockerfile. The tables are created when the data volume
+# is first initialised. The postgres user's password is the voters-db secret's PGPASSWORD, written to Vault from the app's
+# secrets in apps.yaml by deploy-apps.sh, it is only used when the data volume is initialised
+apiVersion: v1
+kind: Service
+metadata:
+  name: voters-db
+  namespace: ${nameSpace}
+  labels:
+    app: voters-db
+spec:
+  selector:
+    app: voters-db
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: postgres
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: voters-db
+  namespace: ${nameSpace}
+  labels:
+    app: voters-db
+spec:
+  serviceName: voters-db
+  replicas: 1
+  selector:
+    matchLabels:
+      app: voters-db
+  template:
+    metadata:
+      labels:
+        app: voters-db
+    spec:
+      securityContext:
+        # The postgres user in the postgres image
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: postgres
+          image: ${votersRegistry:=localhost:5001}/voters-db:${votersImageTag:=0.0.1}
+          imagePullPolicy: Always
+          env:
+            - name: POSTGRES_DB
+              value: voters
+            - name: POSTGRES_USER
+              value: postgres
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: voters-db
+                  key: PGPASSWORD
+            # A subfolder, the volume's root isn't empty on some storage classes, e.g. lost+found
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          ports:
+            - name: postgres
+              containerPort: 5432
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-h", "127.0.0.1", "-d", "voters"]
+            periodSeconds: 10
+          livenessProbe:
+            exec:
+              command: ["pg_isready", "-h", "127.0.0.1", "-d", "voters"]
+            initialDelaySeconds: 30
+            periodSeconds: 30
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: ${storageClass}
+        resources:
+          requests:
+            storage: ${votersDbStorage:=2Gi}

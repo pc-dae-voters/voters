@@ -3,7 +3,10 @@
 # This script orchestrates the loading of all data into the database.
 
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)
-PROJECT_ROOT=$(git rev-parse --show-toplevel)
+# PROJECT_ROOT and USE_VENV can be overridden, e.g. by bin/kind-load-data.sh, which runs in the voters-loader image,
+# which has no git repository and has the loaders' dependencies installed
+PROJECT_ROOT="${PROJECT_ROOT:-$(git rev-parse --show-toplevel)}"
+USE_VENV="${USE_VENV:-true}"
 VENV_DIR="$PROJECT_ROOT/.venv"
 
 # Source the database environment variables
@@ -50,9 +53,11 @@ echo "  Names Folder: ${NAMES_FOLDER}"
 echo "  Number of People: ${NUM_PEOPLE}"
 echo "  Random Seed: ${RANDOM_SEED}"
 
-activate_venv
-echo "Installing dependencies..."
-pip3 install -r "$SCRIPT_DIR/../db/requirements.txt"
+if [[ "${USE_VENV}" == "true" ]]; then
+    activate_venv
+    echo "Installing dependencies..."
+    pip3 install -r "$SCRIPT_DIR/../db/requirements.txt"
+fi
 
 function run_python_loader() {
     local loader_script=$1

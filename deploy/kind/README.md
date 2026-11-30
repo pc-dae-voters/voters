@@ -1,0 +1,71 @@
+> **Confidentiality:** Internal
+> **Document Status:** DRAFT - REVIEWED BY AI
+
+# Voters on a kind cluster
+
+The manifests in this folder deploy the voters database, API and web UI to a kind cluster created by the [mac-k8s](https://github.com/pc-dae-gitops/mac-k8s) scripts, with a subset of the data, as the `voters` app in the [aws-eks-voters](https://github.com/pc-dae-gitops/aws-eks-voters) cluster repository's `local-cluster/apps/inputs/apps.yaml`.
+
+| Object | Image | Description |
+| --- | --- | --- |
+| `voters-db` StatefulSet and Service | `voters-db`, `db/Dockerfile` | PostgreSQL 16, the tables are created from `db/*.sql` when its data volume is first initialised |
+| `voters-api` Deployment, Service and Ingress | `voters-api`, `voters-api/Dockerfile` | The API and web UI at `https://voters.<dnsSuffix>`, e.g. `https://voters.kubernetes.local.internal` |
+| `voters-loader` Job | `voters-loader`, `db/loader.Dockerfile` | Runs `bin/load-data.sh` with the data subset in the image, if the `voters` table is empty, see `bin/kind-load-data.sh` |
+
+## Images
+
+The images are not published, build them and push them to the kind cluster's local registry, `localhost:5001`, before deploying the app, and after changing the code:
+
+```bash
+./bin/kind-build-images.sh
+```
+
+The image tag is the `voters-api` version in `voters-api/pom.xml`. `--restart` restarts the `voters-api` deployment to use the new image.
+
+The loaders insert a row at a time, so the full data takes hours to load. The `voters-loader` image has a subset of the data in `../data`, the folder `bin/setup-aws.sh` uploads to the manager VM, use `--data-folder` to use another folder:
+
+| Data | Subset | Option |
+| --- | --- | --- |
+| `parl_constituencies_2025.csv` | All the constituencies | |
+| `addresses/addresses-<n>.csv` | The first 5 files, about 5,000 addresses | `--address-files` |
+| `postcodes_with_con.csv` | The postcodes of the subset's addresses, about 4,800, in about 56 constituencies | |
+| `names/data/*.csv` | One in 200 of the names in `GB.csv`, about 57,000, none from the other countries | `--names-sample` |
+
+## Settings
+
+The app's `config` in `apps.yaml` sets:
+
+| Setting | Description | Default |
+| --- | --- | --- |
+| `votersPeople` | The number of people the loader generates, about three quarters are voters | `1000` |
+| `votersImageTag` | The images' tag | `0.0.1` |
+| `votersRegistry` | The images' registry | `localhost:5001` |
+| `votersDbStorage` | The database volume's size | `2Gi` |
+
+The database's user is `postgres`, its password is the app's `voters-db` secret's `PGPASSWORD`, set from the `VOTERS_DB_PASSWORD` environment variable, which `deploy-apps.sh` writes to Vault. It is only used when the database's data volume is initialised, so changing the password later needs it changed in the database too.
+
+## Reloading the data
+
+The `voters-loader` Job is kept when it completes, and only loads the data if the `voters` table is empty. To load it again, e.g. with a different `votersPeople`, delete the database's volume so it is initialised again, then delete the Job, Flux recreates both:
+
+```bash
+kubectl delete statefulset voters-db -n voters
+kubectl delete pvc data-voters-db-0 -n voters
+kubectl delete job voters-loader -n voters
+flux reconcile kustomization app-voters -n voters
+```
+
+## Using it
+
+Add `voters.kubernetes.local.internal` to `/etc/hosts`, see the cluster repository's README, then open `https://voters.kubernetes.local.internal`, or use the CLI:
+
+```bash
+./voters-cli/voters-cli.py --url https://voters.kubernetes.local.internal --ca-cert <cluster repository>/resources/CA.cer stats
+```
+
+Query the database using `psql` in the database pod:
+
+```bash
+kubectl exec -it -n voters voters-db-0 -- psql -U postgres -d voters
+```
+
+The loader's output is in its pod's log, `kubectl logs -n voters job/voters-loader`.

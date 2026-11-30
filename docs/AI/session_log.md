@@ -19,3 +19,25 @@ entry, tests and documentation are still to do.
 **Files modified:** bin/create-tables.sh, bin/load-data.sh, bin/kind-build-images.sh, .dockerignore, db/Dockerfile,
 db/docker-init.sh, voters-api/Dockerfile, voters-api/pom.xml, voters-api/src/main/** (entities, repositories, DTOs,
 services, controllers, config, application.yml, static web UI), voters-cli/voters-cli.py, docs/AI/session_log.md
+
+## 2026-11-30 - Voters on the kind cluster (part 2)
+
+**Request:** Deploy the voters application to the kind cluster, from the aws-eks-voters cluster repository's
+local-cluster/apps/inputs/apps.yaml, with a smaller database, fewer people, and PostgreSQL running in the kind cluster.
+Also asked why target-cluster/apps/inputs/apps.yaml only has a debug pod and what drives the data loading.
+
+**Response:** Explained that the EKS cluster only has the voters AWS infrastructure, via tofu-controller, and the
+voters-debug pod, the API isn't deployed there, and that the data is loaded by bin/setup-aws.sh, run by hand, which
+uploads ../data to the manager VM and runs the loaders over SSH. Added deploy/kind, a voters-db StatefulSet, voters-api
+Deployment, Service and Ingress at voters.<dnsSuffix>, and a voters-loader Job, which runs bin/kind-load-data.sh, which
+loads the data if the voters table is empty. Added the voters-loader image, db/loader.Dockerfile, with a subset of the
+data, 5 address files, their postcodes and one in 200 GB names, created by bin/kind-build-images.sh. bin/load-data.sh
+can run without git or a venv. The number of people is the app's votersPeople config, default 1000, read from its
+config ConfigMap, a Flux substituted number would be an integer. Added the voters app to the cluster repository's
+local-cluster/apps/inputs/apps.yaml, its password is the VOTERS_DB_PASSWORD environment variable. Tested by building the
+images and deploying the substituted manifests to a temporary namespace on the kind cluster, 300 people loaded in about
+30 seconds, the API and UI worked through the ingress, a second loader run skipped the load.
+
+**Files modified:** bin/load-data.sh, bin/kind-build-images.sh, bin/kind-load-data.sh, db/loader.Dockerfile,
+.dockerignore, deploy/kind/*, README.md, docs/AI/session_log.md; aws-eks-voters: local-cluster/apps/inputs/apps.yaml,
+README.md

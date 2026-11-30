@@ -1,4 +1,4 @@
-# Docker build context is the repository root, see voters-api/Dockerfile and db/Dockerfile, built by
+# Docker build context is the repository root, see voters-api/Dockerfile, db/Dockerfile and db/loader.Dockerfile, built by
 # bin/kind-build-images.sh
 *
 !pom.xml
@@ -7,3 +7,7 @@
 !bin/create-tables.sh
 !db/*.sql
 !db/docker-init.sh
+!db/*.py
+!db/requirements.txt
+!bin/load-data.sh
+!bin/kind-load-data.sh
