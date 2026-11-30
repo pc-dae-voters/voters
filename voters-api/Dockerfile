@@ -1,4 +1,4 @@
-# Voters API and web UI image, built from the repository root by bin/kind-build-images.sh:
+# Voters API and web UI image, built from the repository root by bin/build-images.sh:
 #   docker build -f voters-api/Dockerfile -t voters-api .
 FROM maven:3.9-eclipse-temurin-21 AS build
 WORKDIR /src

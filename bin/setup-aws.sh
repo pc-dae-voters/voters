@@ -186,7 +186,7 @@ else
 fi
 
 # --- Database credentials ---
-# For apps on the EKS cluster that use the database, e.g. the voters-debug pod, see debug/
+# For the voters app on the EKS cluster, the API and the voters-debug pod, see deploy/eks
 log_step "Step 6: Writing the database's connection details to Vault"
 if [[ -n "${VAULT_ADDR:-}" && -n "${VAULT_TOKEN:-}" ]]; then
     ./bin/db-vault-secret.sh
@@ -201,4 +201,6 @@ echo -e "${GREEN}=== Setup Complete! ===${NC}"
 echo "Next steps:"
 echo "  • SSH to manager instance: ./bin/mgr-ssh.sh"
 echo "  • Check database: ./bin/mgr-ssh.sh 'cd pc-dae-voters && ./bin/db-query.sh'"
+voters_host="$(kubectl get ingress voters-api -n voters -o jsonpath='{.spec.rules[0].host}' 2>/dev/null || true)"
+echo "  • API and web UI: https://${voters_host:-voters.<ingress domain>}"
 echo "  • Or from the EKS cluster: kubectl exec -it -n voters deploy/voters-debug -- bash -c 'source /etc/voters-db/db-env.sh && psql'"

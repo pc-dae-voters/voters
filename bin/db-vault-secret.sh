@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
-# Write the voters database's connection details to the EKS cluster's Vault, for apps that use it, e.g. the voters-debug
-# app, see debug/
+# Write the voters database's connection details to the EKS cluster's Vault, for apps that use it, e.g. the voters app,
+# see deploy/eks
 # Version: 1.0
 # Author: Paul Carlton (mailto:paul.carlton@dae.mn)
 
@@ -14,12 +14,12 @@ function usage() {
     echo "PGHOST, PGPORT, PGDATABASE, PGUSER and PGPASSWORD. The app's ExternalSecret reads them, see debug/external-secret.yaml" >&2
     echo "kubectl must use the EKS cluster and VAULT_ADDR and VAULT_TOKEN its Vault, as set by the aws-eks-voters" >&2
     echo "cluster repository's target-cluster/.envrc, e.g. run it in a shell in that folder" >&2
-    echo "  --app <app name>  The app, default voters-debug" >&2
+    echo "  --app <app name>  The app, default voters" >&2
     echo "  --debug           Enable debug mode (set -x)." >&2
     exit 1
 }
 
-APP="voters-debug"
+APP="voters"
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --app) APP="$2"; shift 2 ;;

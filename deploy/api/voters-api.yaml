@@ -1,5 +1,6 @@
-# The voters API and web UI, the voters-api image, see voters-api/Dockerfile, at https://voters.${dnsSuffix}. The
-# ingress uses ingress-nginx's default certificate, the *.${dnsSuffix} wildcard certificate signed by the local CA
+# The voters API and web UI, the voters-api image, see voters-api/Dockerfile, at https://voters.${dnsSuffix}, with a
+# certificate signed by the local CA. The database's connection details are the voters-db secret's PG* keys, on a kind
+# cluster deploy/kind/kustomization.yaml replaces them, its secret only has the password
 apiVersion: v1
 kind: Service
 metadata:
@@ -40,17 +41,29 @@ spec:
       containers:
         - name: voters-api
           image: ${votersRegistry:=localhost:5001}/voters-api:${votersImageTag:=0.0.1}
-          # bin/kind-build-images.sh --restart pushes a new image with the same tag and restarts the deployment
+          # bin/build-images.sh --restart pushes a new image with the same tag and restarts the deployment
           imagePullPolicy: Always
           env:
             - name: PGHOST
-              value: voters-db
+              valueFrom:
+                secretKeyRef:
+                  name: voters-db
+                  key: PGHOST
             - name: PGPORT
-              value: "5432"
+              valueFrom:
+                secretKeyRef:
+                  name: voters-db
+                  key: PGPORT
             - name: PGDATABASE
-              value: voters
+              valueFrom:
+                secretKeyRef:
+                  name: voters-db
+                  key: PGDATABASE
             - name: PGUSER
-              value: postgres
+              valueFrom:
+                secretKeyRef:
+                  name: voters-db
+                  key: PGUSER
             - name: PGPASSWORD
               valueFrom:
                 secretKeyRef:
@@ -101,10 +114,13 @@ kind: Ingress
 metadata:
   name: voters-api
   namespace: ${nameSpace}
+  annotations:
+    cert-manager.io/cluster-issuer: local-ca-issuer
 spec:
   ingressClassName: ${ingressClassName}
   tls:
-    - hosts:
+    - secretName: voters-tls
+      hosts:
         - voters.${dnsSuffix}
   rules:
     - host: voters.${dnsSuffix}

@@ -95,7 +95,7 @@ Or see `voters-api/README.md` for `mvn spring-boot:run`, Swagger/OpenAPI, etc.
 
 ## Quick start (kind)
 
-The database, API and web UI can be deployed to a kind cluster, with a subset of the data, using GitOps from the [aws-eks-voters](https://github.com/pc-dae-gitops/aws-eks-voters) cluster repository's `local-cluster/apps/inputs/apps.yaml`. Build the images with `./bin/kind-build-images.sh`, see [deploy/kind/README.md](deploy/kind/README.md).
+The database, API and web UI can be deployed to a kind cluster, with a subset of the data, using GitOps from the [aws-eks-voters](https://github.com/pc-dae-gitops/aws-eks-voters) cluster repository's `local-cluster/apps/inputs/apps.yaml`. Build the images with `./bin/build-images.sh`, see [deploy/kind/README.md](deploy/kind/README.md).
 
 ## Quick start (AWS)
 
@@ -182,9 +182,21 @@ To plan and apply now, rather than at the object's interval:
 kubectl annotate terraform -n flux-system ${tf} --overwrite reconcile.fluxcd.io/requestedAt="$(date +%s)"
 ```
 
-### 2) Query the database from the EKS cluster
+### 2) The API and web UI
 
-The `debug` folder deploys a debug pod with `psql` and the database's connection details. The cluster repository's `target-cluster/apps/inputs/apps.yaml` deploys it as the `voters-debug` app in the `voters` namespace. Its `voters-db` ExternalSecret reads the details from Vault at `apps/voters-debug/voters-db`, which `bin/db-vault-secret.sh` writes from the `voters-db-outputs` secret. `setup-aws.sh` runs it if `VAULT_ADDR` and `VAULT_TOKEN` are set, e.g. in a shell in the cluster repository's `target-cluster` folder, otherwise run it there:
+The cluster repository's `target-cluster/apps/inputs/apps.yaml` deploys the `voters` app, the `deploy/eks` folder, to the `voters` namespace: the API and web UI at `https://voters.<ingress domain>`, using the RDS database, and the `voters-debug` pod, see below. The ingress domain is the EKS cluster's `dnsSuffix`, e.g. `<load balancer IP>.nip.io`, and the certificate is signed by the cluster repository's CA. Both use the `voters-db` secret, see below.
+
+The `voters-api` image is on Docker Hub, `docker.io/paulcarltondae/voters-api`, the app's `votersRegistry` config. The EKS nodes are amd64, so build a multi-platform image. After changing the code, push it, with a new tag in `voters-api/pom.xml` or `--restart` with the EKS cluster's kubeconfig:
+
+```bash
+./bin/build-images.sh --registry docker.io/paulcarltondae --platform linux/amd64,linux/arm64 --images voters-api
+```
+
+The `deploy/api` folder has the API's manifests, used by `deploy/eks` and `deploy/kind`.
+
+### 3) Query the database from the EKS cluster
+
+The `debug` folder deploys a debug pod with `psql` and the database's connection details, as part of the `voters` app. Its `voters-db` ExternalSecret reads the details from Vault at `apps/voters/voters-db`, which `bin/db-vault-secret.sh` writes from the `voters-db-outputs` secret. `setup-aws.sh` runs it if `VAULT_ADDR` and `VAULT_TOKEN` are set, e.g. in a shell in the cluster repository's `target-cluster` folder, otherwise run it there:
 
 ```bash
 ./bin/db-vault-secret.sh
@@ -351,13 +363,13 @@ Voters on the open register:
 SELECT open_register, count(*) AS voters FROM voters GROUP BY open_register;
 ```
 
-### 3) Access the manager VM
+### 4) Access the manager VM
 
 ```bash
 ./bin/mgr-ssh.sh
 ```
 
-### 4) Tear everything down
+### 5) Tear everything down
 
 ```bash
 ./bin/teardown-aws.sh

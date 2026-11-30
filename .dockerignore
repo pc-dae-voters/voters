@@ -1,5 +1,5 @@
 # Docker build context is the repository root, see voters-api/Dockerfile, db/Dockerfile and db/loader.Dockerfile, built by
-# bin/kind-build-images.sh
+# bin/build-images.sh
 *
 !pom.xml
 !voters-api/pom.xml

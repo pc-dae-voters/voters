@@ -5,19 +5,19 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: ${appName}
+  name: voters-debug
   namespace: ${nameSpace}
   labels:
-    app: ${appName}
+    app: voters-debug
 spec:
   replicas: 1
   selector:
     matchLabels:
-      app: ${appName}
+      app: voters-debug
   template:
     metadata:
       labels:
-        app: ${appName}
+        app: voters-debug
     spec:
       containers:
         - name: debug

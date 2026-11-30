@@ -41,3 +41,24 @@ images and deploying the substituted manifests to a temporary namespace on the k
 **Files modified:** bin/load-data.sh, bin/kind-build-images.sh, bin/kind-load-data.sh, db/loader.Dockerfile,
 .dockerignore, deploy/kind/*, README.md, docs/AI/session_log.md; aws-eks-voters: local-cluster/apps/inputs/apps.yaml,
 README.md
+
+## 2026-11-30 - Voters API on the EKS cluster
+
+**Request:** Deploy the voters application to the EKS cluster from the aws-eks-voters cluster repository's
+target-cluster/apps/inputs/apps.yaml, which only had the voters-debug pod. The user chose Docker Hub for the images.
+
+**Response:** Moved the API's manifests to deploy/api, used by deploy/kind and the new deploy/eks, which also deploys
+the debug pod, as one voters app, two apps can't share the voters namespace. The API reads PGHOST, PGPORT, PGDATABASE,
+PGUSER and PGPASSWORD from the voters-db secret, the kind overlay replaces them, its secret only has the password. The
+ingress certificate is issued by cert-manager's local-ca-issuer. The debug Deployment is named voters-debug rather than
+the app's name. bin/db-vault-secret.sh's default app is voters, setup-aws.sh prints the API's URL. Renamed
+bin/kind-build-images.sh to bin/build-images.sh, adding --platform, a multi-platform build pushed by buildx, and
+--images, and pushed voters-api:0.0.1 for linux/amd64 and linux/arm64 to docker.io/paulcarltondae. Replaced the
+voters-debug app with the voters app in the cluster repository. Tested the kind overlay in a temporary namespace and
+the EKS overlay with a server dry run on the kind cluster, the EKS cluster wasn't running.
+
+**Files modified:** deploy/api/*, deploy/eks/kustomization.yaml, deploy/kind/kustomization.yaml, deploy/kind/README.md,
+debug/deployment.yaml, debug/kustomization.yaml, bin/build-images.sh (was bin/kind-build-images.sh),
+bin/db-vault-secret.sh, bin/setup-aws.sh, .dockerignore, db/Dockerfile, db/loader.Dockerfile, voters-api/Dockerfile,
+README.md, docs/AI/session_log.md; aws-eks-voters: target-cluster/apps/inputs/apps.yaml,
+local-cluster/apps/inputs/apps.yaml, README.md

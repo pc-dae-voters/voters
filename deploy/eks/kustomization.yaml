@@ -1,0 +1,10 @@
+# The voters API and web UI, and the voters-debug pod, deployed to the EKS cluster as the voters app, see the
+# aws-eks-voters cluster repository's target-cluster/apps/inputs/apps.yaml. The database is RDS, created by the
+# voters-db Terraform object, see infra/aws, and the data is loaded by bin/setup-aws.sh. The voters-db secret, from the
+# debug folder's ExternalSecret, has the database's connection details, written to Vault at apps/voters/voters-db by
+# bin/db-vault-secret.sh. The voters-api image is on Docker Hub, the app's config sets votersRegistry, see README.md
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../api
+  - ../../debug

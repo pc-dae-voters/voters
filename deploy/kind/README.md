@@ -8,7 +8,7 @@ The manifests in this folder deploy the voters database, API and web UI to a kin
 | Object | Image | Description |
 | --- | --- | --- |
 | `voters-db` StatefulSet and Service | `voters-db`, `db/Dockerfile` | PostgreSQL 16, the tables are created from `db/*.sql` when its data volume is first initialised |
-| `voters-api` Deployment, Service and Ingress | `voters-api`, `voters-api/Dockerfile` | The API and web UI at `https://voters.<dnsSuffix>`, e.g. `https://voters.kubernetes.local.internal` |
+| `voters-api` Deployment, Service and Ingress | `voters-api`, `voters-api/Dockerfile` | The API and web UI at `https://voters.<dnsSuffix>`, e.g. `https://voters.kubernetes.local.internal`, from `deploy/api`, which the EKS cluster's `deploy/eks` uses too |
 | `voters-loader` Job | `voters-loader`, `db/loader.Dockerfile` | Runs `bin/load-data.sh` with the data subset in the image, if the `voters` table is empty, see `bin/kind-load-data.sh` |
 
 ## Images
@@ -16,7 +16,7 @@ The manifests in this folder deploy the voters database, API and web UI to a kin
 The images are not published, build them and push them to the kind cluster's local registry, `localhost:5001`, before deploying the app, and after changing the code:
 
 ```bash
-./bin/kind-build-images.sh
+./bin/build-images.sh
 ```
 
 The image tag is the `voters-api` version in `voters-api/pom.xml`. `--restart` restarts the `voters-api` deployment to use the new image.
