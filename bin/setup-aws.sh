@@ -185,16 +185,6 @@ else
     log_warning "Skipping data load (--skip-data-load specified)"
 fi
 
-# --- Database credentials ---
-# For the voters app on the EKS cluster, the API and the voters-debug pod, see deploy/eks
-log_step "Step 6: Writing the database's connection details to Vault"
-if [[ -n "${VAULT_ADDR:-}" && -n "${VAULT_TOKEN:-}" ]]; then
-    ./bin/db-vault-secret.sh
-    log_success "Database connection details written to Vault"
-else
-    log_warning "VAULT_ADDR and VAULT_TOKEN aren't set, run bin/db-vault-secret.sh in the cluster repository's target-cluster folder"
-fi
-
 # --- Final Summary ---
 echo ""
 echo -e "${GREEN}=== Setup Complete! ===${NC}"
@@ -203,4 +193,4 @@ echo "  • SSH to manager instance: ./bin/mgr-ssh.sh"
 echo "  • Check database: ./bin/mgr-ssh.sh 'cd pc-dae-voters && ./bin/db-query.sh'"
 voters_host="$(kubectl get ingress voters-api -n voters -o jsonpath='{.spec.rules[0].host}' 2>/dev/null || true)"
 echo "  • API and web UI: https://${voters_host:-voters.<ingress domain>}"
-echo "  • Or from the EKS cluster: kubectl exec -it -n voters deploy/voters-debug -- bash -c 'source /etc/voters-db/db-env.sh && psql'"
+echo "  • Or from the EKS cluster: kubectl exec -it -n voters deploy/voters-debug -- psql"

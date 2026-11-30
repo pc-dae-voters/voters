@@ -99,7 +99,7 @@ The database, API and web UI can be deployed to a kind cluster, with a subset of
 
 ## Quick start (AWS)
 
-The AWS infrastructure is created by [tofu-controller](https://github.com/flux-iac/tofu-controller) running on an EKS cluster, created and set up by the [mac-k8s](https://github.com/pc-dae-gitops/mac-k8s) scripts using the [aws-eks-voters](https://github.com/pc-dae-gitops/aws-eks-voters) cluster repository. Its `target-cluster/flux/voters-infra.yaml` deploys the `Terraform` objects in `infra/aws/flux` from this repository:
+The AWS infrastructure is created by [tofu-controller](https://github.com/flux-iac/tofu-controller) running on an EKS cluster, created and set up by the [mac-k8s](https://github.com/pc-dae-gitops/mac-k8s) scripts using the [aws-eks-voters](https://github.com/pc-dae-gitops/aws-eks-voters) cluster repository. Its voters app deploys the `Terraform` objects in `infra/aws/flux` from this repository:
 
 | Terraform | Module | Creates | Depends on |
 | --- | --- | --- | --- |
@@ -109,7 +109,9 @@ The AWS infrastructure is created by [tofu-controller](https://github.com/flux-i
 | `voters-data-volume` | `infra/aws/data-volume` | EBS volume for the data, in the manager VM's availability zone | `voters-vpc` |
 | `voters-mgr-vm` | `infra/aws/mgr-vm` | Manager VM in a public subnet, with the data volume at `/data`, SSH from the EKS cluster's `ssh_cidrs` | `voters-vpc`, `voters-db`, `voters-data-volume` |
 
-The settings, i.e. region, state bucket and lock table, EKS cluster name and the CIDR blocks allowed to SSH to the manager VM, are in the EKS cluster's `tf-config` ConfigMap, the state is kept under `voters-infra/` in the EKS cluster's state bucket. The runner pods use the EKS cluster's `tf-runner` IAM role, using EKS Pod Identity, so no AWS credentials are needed. The database's connection details are written to the `voters-db-outputs` secret in `flux-system`, and the manager VM's public IP address and SSH key to `voters-mgr-vm-outputs`.
+The settings, i.e. region, state bucket and lock table, EKS cluster name and the CIDR blocks allowed to SSH to the manager VM, are in the EKS cluster's `tf-config` ConfigMap, the state is kept under `voters-infra/` in the EKS cluster's state bucket. The runner pods use the EKS cluster's `tf-runner` IAM role, using EKS Pod Identity, so no AWS credentials are needed. The `voters-db` object reads the database's password, `db_password`, from the `voters-tf-vars` secret in `flux-system`, an ExternalSecret, `infra/aws/flux/tf-vars.yaml`, of the voters app's `tf-vars` secret, set from the `VOTERS_PGPASSWORD` environment variable, see the next section. Its user is `voters`. It adds `voters-db.<ingress domain>`, a CNAME for the database, to the EKS cluster's ingress domain's private hosted zone, so the app uses a known host name. The database's other connection details are written to the `voters-db-outputs` secret in `flux-system`, and the manager VM's public IP address and SSH key to `voters-mgr-vm-outputs`.
+
+The cluster repository's `target-cluster/apps/inputs/apps.yaml` deploys this infrastructure as the `voters` app's `infra`, the mac-k8s apps ResourceSet creates the `voters` GitRepository and the `voters-infra` Kustomization in `flux-system`, using the app's `sourceBranch`, which is also the branch the manager VM clones.
 
 The modules use a partial S3 backend, which the `Terraform` objects configure. To run them locally, pass the backend settings to `tofu init` or `terraform init`, e.g. `-backend-config=bucket=<bucket> -backend-config=key=voters-infra/vpc/terraform.tfstate -backend-config=region=eu-west-1`, and the variables in `tf-config`.
 
@@ -184,7 +186,7 @@ kubectl annotate terraform -n flux-system ${tf} --overwrite reconcile.fluxcd.io/
 
 ### 2) The API and web UI
 
-The cluster repository's `target-cluster/apps/inputs/apps.yaml` deploys the `voters` app, the `deploy/eks` folder, to the `voters` namespace: the API and web UI at `https://voters.<ingress domain>`, using the RDS database, and the `voters-debug` pod, see below. The ingress domain is the EKS cluster's `dnsSuffix`, e.g. `<load balancer IP>.nip.io`, and the certificate is signed by the cluster repository's CA. Both use the `voters-db` secret, see below.
+The cluster repository's `target-cluster/apps/inputs/apps.yaml` deploys the `voters` app, the `deploy/eks` folder, to the `voters` namespace: the API and web UI at `https://voters.<ingress domain>`, using the RDS database, and the `voters-debug` pod, see below. The ingress domain is the EKS cluster's `dnsSuffix`, e.g. `<load balancer IP>.nip.io`, and the certificate is signed by the cluster repository's CA. Both use the database's password in the `voters-db` secret, the app's secret in `apps.yaml`, set from the `VOTERS_PGPASSWORD` environment variable, the other connection details are known, see below. The API's `PGHOST` is set to `voters-db.<ingress domain>` by `deploy/eks`.
 
 The `voters-api` image is on Docker Hub, `docker.io/paulcarltondae/voters-api`, the app's `votersRegistry` config. The EKS nodes are amd64, so build a multi-platform image. After changing the code, push it, with a new tag in `voters-api/pom.xml` or `--restart` with the EKS cluster's kubeconfig:
 
@@ -196,22 +198,14 @@ The `deploy/api` folder has the API's manifests, used by `deploy/eks` and `deplo
 
 ### 3) Query the database from the EKS cluster
 
-The `debug` folder deploys a debug pod with `psql` and the database's connection details, as part of the `voters` app. Its `voters-db` ExternalSecret reads the details from Vault at `apps/voters/voters-db`, which `bin/db-vault-secret.sh` writes from the `voters-db-outputs` secret. `setup-aws.sh` runs it if `VAULT_ADDR` and `VAULT_TOKEN` are set, e.g. in a shell in the cluster repository's `target-cluster` folder, otherwise run it there:
-
-```bash
-./bin/db-vault-secret.sh
-```
-
-The details are mounted at `/etc/voters-db`, a file per `PG*` variable and `db-env.sh`, which exports them, so `psql` connects without any arguments. The database is reachable from the EKS cluster through the VPC peering.
+The `debug` folder deploys a debug pod with `psql`, as part of the `voters` app. Its `PG*` environment variables are the database's connection details, so `psql` connects without any arguments: the host is `voters-db.<ingress domain>`, the user `voters` and the password the `voters-db` secret's `PGPASSWORD`, the app's secret in the cluster repository's `apps.yaml`, set from the `VOTERS_PGPASSWORD` environment variable. The database is reachable from the EKS cluster through the VPC peering.
 
 #### Interactive session
 
 Use a shell with `kubectl` pointing at the EKS cluster, e.g. in the cluster repository's `target-cluster` folder:
 
 ```bash
-kubectl exec -it -n voters deploy/voters-debug -- bash
-source /etc/voters-db/db-env.sh
-psql
+kubectl exec -it -n voters deploy/voters-debug -- psql
 ```
 
 Useful `psql` commands:
@@ -230,8 +224,7 @@ Table names with hyphens must be double quoted, e.g. `"con-postcodes"`. Postcode
 #### Single queries from your machine
 
 ```bash
-kubectl exec -n voters deploy/voters-debug -- bash -c \
-  'source /etc/voters-db/db-env.sh && psql -c "SELECT count(*) FROM voters"'
+kubectl exec -n voters deploy/voters-debug -- psql -c "SELECT count(*) FROM voters"
 ```
 
 To run a file of queries, copy it to the pod first:
@@ -239,7 +232,7 @@ To run a file of queries, copy it to the pod first:
 ```bash
 pod=$(kubectl get pod -n voters -l app=voters-debug -o jsonpath='{.items[0].metadata.name}')
 kubectl cp queries.sql voters/${pod}:/tmp/queries.sql
-kubectl exec -n voters deploy/voters-debug -- bash -c 'source /etc/voters-db/db-env.sh && psql -f /tmp/queries.sql'
+kubectl exec -n voters deploy/voters-debug -- psql -f /tmp/queries.sql
 ```
 
 #### Sample queries

@@ -54,6 +54,17 @@ module "database" {
   db_name                = var.db_name
   subnet_ids             = data.terraform_remote_state.vpc.outputs.private_subnet_ids
   db_username            = var.db_username
+  db_password            = var.db_password
   vpc_security_group_ids = [aws_security_group.database.id]
   publicly_accessible    = false
+}
+
+# voters-db.<ingress domain>, so the voters app's pods on the EKS cluster use a known host name, see deploy/eks. The
+# zone is associated with the EKS and voters VPCs
+resource "aws_route53_record" "database" {
+  zone_id = var.ingress_private_zone_id
+  name    = "voters-db.${var.ingress_domain}"
+  type    = "CNAME"
+  ttl     = 60
+  records = [module.database.db_instance_address]
 }

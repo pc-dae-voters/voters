@@ -41,7 +41,7 @@ The app's `config` in `apps.yaml` sets:
 | `votersRegistry` | The images' registry | `localhost:5001` |
 | `votersDbStorage` | The database volume's size | `2Gi` |
 
-The database's user is `postgres`, its password is the app's `voters-db` secret's `PGPASSWORD`, set from the `VOTERS_DB_PASSWORD` environment variable, which `deploy-apps.sh` writes to Vault. It is only used when the database's data volume is initialised, so changing the password later needs it changed in the database too.
+The database's user is `voters`, its password is the app's `voters-db` secret's `PGPASSWORD`, set from the `VOTERS_PGPASSWORD` environment variable, which `deploy-apps.sh` writes to Vault. It is only used when the database's data volume is initialised, so changing the password later needs it changed in the database too.
 
 ## Reloading the data
 
@@ -65,7 +65,7 @@ Add `voters.kubernetes.local.internal` to `/etc/hosts`, see the cluster reposito
 Query the database using `psql` in the database pod:
 
 ```bash
-kubectl exec -it -n voters voters-db-0 -- psql -U postgres -d voters
+kubectl exec -it -n voters voters-db-0 -- psql -U voters -d voters
 ```
 
 The loader's output is in its pod's log, `kubectl logs -n voters job/voters-loader`.

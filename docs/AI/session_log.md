@@ -62,3 +62,28 @@ debug/deployment.yaml, debug/kustomization.yaml, bin/build-images.sh (was bin/ki
 bin/db-vault-secret.sh, bin/setup-aws.sh, .dockerignore, db/Dockerfile, db/loader.Dockerfile, voters-api/Dockerfile,
 README.md, docs/AI/session_log.md; aws-eks-voters: target-cluster/apps/inputs/apps.yaml,
 local-cluster/apps/inputs/apps.yaml, README.md
+
+## 2026-11-30 - Known database settings, password from apps.yaml, infrastructure from the app's branch
+
+**Request:** Set the database's password from the cluster repository's apps.yaml, from a VOTERS_PGPASSWORD environment
+variable, rather than copying the RDS generated password to Vault with bin/db-vault-secret.sh, use known values for
+the other settings, with the user voters, and generate the cluster repository's voters-infra.yaml, so the
+infrastructure uses the voters app's branch.
+
+**Response:** The RDS module takes the password as a variable, db_username defaults to voters, and the db module adds
+a voters-db.<ingress domain> CNAME to the EKS ingress domain's private hosted zone, using ingress_domain, the
+cluster-config dnsSuffix. The voters-db Terraform object reads db_password from voters-tf-vars, an ExternalSecret of
+the app's tf-vars secret, infra/aws/flux/tf-vars.yaml. mgr-vm's project_git_branch is the app's sourceBranch. The
+API, debug pod and kind manifests use PGHOST voters-db, or voters-db.<ingress domain> on EKS, PGPORT 5432, PGDATABASE
+and PGUSER voters, and the voters-db secret's PGPASSWORD. Removed debug/external-secret.yaml, the apps ResourceSet
+creates the voters-db ExternalSecret, and bin/db-vault-secret.sh. The mac-k8s apps ResourceSet now creates an app's
+infra GitRepository and Kustomization, the flux-system Vault policy can read apps/+/tf-vars and the tf-runner role
+can add records to the ingress zone. Terraform isn't installed, so the modules weren't validated. Tested the kind
+overlay in a temporary namespace.
+
+**Files modified:** infra/aws/db/*.tf, infra/aws/modules/rds/*.tf, infra/aws/flux/db.yaml, mgr-vm.yaml,
+kustomization.yaml, tf-vars.yaml, deploy/api/voters-api.yaml, deploy/eks/kustomization.yaml,
+deploy/kind/kustomization.yaml, voters-db.yaml, voters-loader.yaml, README.md, debug/*, bin/db-vault-secret.sh
+(deleted), bin/setup-aws.sh, README.md, docs/AI/session_log.md; aws-eks-voters: target-cluster/apps/inputs/apps.yaml,
+local-cluster/apps/inputs/apps.yaml, target-cluster/flux/voters-infra.yaml (deleted), README.md; mac-k8s:
+local-cluster/resourcesets/apps.yaml, bin/lib.sh, terraform/aws/eks/tf-runner.tf, README.md

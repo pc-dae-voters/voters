@@ -1,6 +1,7 @@
 # PostgreSQL with the voters schema, the voters-db image, see db/Dockerfile. The tables are created when the data volume
-# is first initialised. The postgres user's password is the voters-db secret's PGPASSWORD, written to Vault from the app's
-# secrets in apps.yaml by deploy-apps.sh, it is only used when the data volume is initialised
+# is first initialised. The voters user's password is the voters-db secret's PGPASSWORD, the app's secret in the cluster
+# repository's apps.yaml, set from the VOTERS_PGPASSWORD environment variable and written to Vault by deploy-apps.sh. It
+# is only used when the data volume is initialised
 apiVersion: v1
 kind: Service
 metadata:
@@ -50,7 +51,7 @@ spec:
             - name: POSTGRES_DB
               value: voters
             - name: POSTGRES_USER
-              value: postgres
+              value: voters
             - name: POSTGRES_PASSWORD
               valueFrom:
                 secretKeyRef:

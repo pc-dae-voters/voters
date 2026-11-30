@@ -18,7 +18,7 @@ resource "aws_db_instance" "default" {
   instance_class       = var.instance_class
   db_name              = var.db_name
   username             = var.db_username
-  password             = random_password.password.result
+  password             = var.db_password
   parameter_group_name = "default.postgres${split(".", var.engine_version)[0]}"
   skip_final_snapshot  = true
   # The minor version is chosen by RDS, and upgraded in the maintenance window
@@ -27,10 +27,4 @@ resource "aws_db_instance" "default" {
   vpc_security_group_ids = var.vpc_security_group_ids
   publicly_accessible  = var.publicly_accessible
   tags                 = var.tags
-}
-
-resource "random_password" "password" {
-  length           = 16
-  special          = true
-  override_special = "!#$%&*()-="
 }

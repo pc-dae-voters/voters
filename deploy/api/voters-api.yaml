@@ -1,6 +1,7 @@
 # The voters API and web UI, the voters-api image, see voters-api/Dockerfile, at https://voters.${dnsSuffix}, with a
-# certificate signed by the local CA. The database's connection details are the voters-db secret's PG* keys, on a kind
-# cluster deploy/kind/kustomization.yaml replaces them, its secret only has the password
+# certificate signed by the local CA. The database's host is the voters-db Service on a kind cluster, deploy/eks sets
+# the RDS database's, voters-db.<ingress domain>. The password is the voters-db secret's PGPASSWORD, the app's secret in
+# the cluster repository's apps.yaml, set from the VOTERS_PGPASSWORD environment variable
 apiVersion: v1
 kind: Service
 metadata:
@@ -45,25 +46,13 @@ spec:
           imagePullPolicy: Always
           env:
             - name: PGHOST
-              valueFrom:
-                secretKeyRef:
-                  name: voters-db
-                  key: PGHOST
+              value: voters-db
             - name: PGPORT
-              valueFrom:
-                secretKeyRef:
-                  name: voters-db
-                  key: PGPORT
+              value: "5432"
             - name: PGDATABASE
-              valueFrom:
-                secretKeyRef:
-                  name: voters-db
-                  key: PGDATABASE
+              value: voters
             - name: PGUSER
-              valueFrom:
-                secretKeyRef:
-                  name: voters-db
-                  key: PGUSER
+              value: voters
             - name: PGPASSWORD
               valueFrom:
                 secretKeyRef:

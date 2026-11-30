@@ -38,9 +38,10 @@ spec:
         - tf_state_bucket
         - ssh_cidrs
   vars:
-    # The branch Flux deploys this repository from, set by the voters-infra Kustomization
+    # The branch Flux deploys this repository from, the voters app's sourceBranch, substituted by the voters-infra
+    # Kustomization
     - name: project_git_branch
-      value: "${voters_git_branch:=main}"
+      value: "${sourceBranch:=main}"
   # Used by bin/setup-aws.sh to access the instance
   writeOutputsToSecret:
     name: voters-mgr-vm-outputs

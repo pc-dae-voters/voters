@@ -36,6 +36,11 @@ output "db_host" {
   value       = module.database.db_instance_address
 }
 
+output "db_dns_name" {
+  description = "The database's host name in the EKS cluster's ingress domain, used by the voters app"
+  value       = aws_route53_record.database.fqdn
+}
+
 output "db_port" {
   description = "The database's port"
   value       = module.database.db_instance_port
