@@ -37,7 +37,7 @@ This repo is designed to be used in two modes:
 - `voters-api/`
   - Spring Boot REST API and web UI, see [voters-api/README.md](voters-api/README.md) for the endpoints and using them with curl
 - `voters-cli/`
-  - Command line client for the API, see [voters-cli/README.md](voters-cli/README.md)
+  - Command line client for the API, see [voters-cli/README.md](voters-cli/README.md), `bin/voters-cli.sh --kind` or `--eks` runs it against a cluster
 - `docs/spec/`
   - `design.md`: the access control design, `access-control.md`: how it's implemented
 

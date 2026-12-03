@@ -173,3 +173,21 @@ kind database, a first load and a reload after setting the old values. Pushed to
 
 **Files modified:** db/load-test-people.py, docs/spec/access-control.md, docs/AI/session_log.md;
 ../data/test-people.json (outside the repository)
+
+## 2026-12-03 - Deployed 0.0.2 to kind and EKS, CLI wrapper, stale UI
+
+**Request:** Commit and push the aws-eks-voters image tag change, update both clusters' databases with the new
+tables and test users, add a bin script to run the CLI, and explain why the UI showed "Sign in to use the API"
+rather than a sign in page.
+
+**Response:** Pushed votersImageTag 0.0.2 to aws-eks-voters main. kind: reconciled Flux, the API, database and loader
+rolled out 0.0.2, the loader skipped the loaded database, so ran bin/load-users.sh through a port forward, adding the
+tables, the test people (citizens 1215 to 1217) and 731 users, restarted the API, which added admin, and checked
+signing in as paul.carlton and olivia.carlton over https. EKS: Vault is sealed, so every SecretStore and Flux app is
+blocked and the API is still 0.0.1, left unsealing, mac-k8s bin/vault-unseal.sh, to the user; ran
+setup-aws.sh --users-only to add the tables and users to RDS. The UI message was the browser's heuristically cached
+0.0.1 app.js, the 0.0.1 API sent no cache headers, 0.0.2's are no-cache, no-store, a hard reload showed the sign in
+page. Added bin/voters-cli.sh, with --kind and --eks setting the API's URL and the cluster repository's CA.
+
+**Files modified:** bin/voters-cli.sh (new), voters-cli/README.md, README.md, docs/AI/session_log.md;
+aws-eks-voters: local-cluster/apps/inputs/apps.yaml, target-cluster/apps/inputs/apps.yaml

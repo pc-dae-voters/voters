@@ -25,7 +25,19 @@ Where the API runs:
 | kind cluster, see [deploy/kind/README.md](../deploy/kind/README.md) | `https://voters.kubernetes.local.internal` | `<aws-eks-voters>/resources/CA.cer` |
 | EKS cluster | `https://voters.<ingress domain>` | `<aws-eks-voters>/resources/CA.cer` |
 
-Set the environment variables once, rather than passing the options to each command, e.g. for the kind cluster:
+The simplest way to use a cluster's API is `bin/voters-cli.sh`, which sets the URL and the cluster repository's CA certificate for you:
+
+```bash
+./bin/voters-cli.sh --kind login paul.carlton   # https://voters.kubernetes.local.internal
+./bin/voters-cli.sh --kind stats
+./bin/voters-cli.sh --eks login admin           # https://voters.<ingress domain>, read from the EKS cluster
+./bin/voters-cli.sh --eks list voters -f q=carlton
+./bin/voters-cli.sh --help-cli                  # voters-cli's commands
+```
+
+`--eks` reads the EKS cluster's ingress domain using `EKS_KUBECONFIG`, default `~/.kube/eks-voters.yaml`. The CA certificate is `VOTERS_CLUSTER_REPO/resources/CA.cer`, default `../../pc-dae-gitops/aws-eks-voters` from this repository, unless `VOTERS_API_CA_CERT` is set. Without `--kind` or `--eks` it uses `VOTERS_API_URL`, like `voters-cli.py`.
+
+Or set the environment variables once, rather than passing the options to each command, e.g. for the kind cluster:
 
 ```bash
 export VOTERS_API_URL=https://voters.kubernetes.local.internal
