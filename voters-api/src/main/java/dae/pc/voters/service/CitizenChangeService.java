@@ -12,7 +12,7 @@ import org.springframework.stereotype.Service;
 import java.util.Set;
 
 /**
- * Service for changes to citizens' records. List filters: citizenId.
+ * Service for changes to citizens' records. List filters: q, words in the citizen's name, and citizenId.
  */
 @Service
 public class CitizenChangeService extends CrudService<CitizenChange, CitizenChangeDto, Integer> {
@@ -47,6 +47,7 @@ public class CitizenChangeService extends CrudService<CitizenChange, CitizenChan
     @Override
     protected Specification<CitizenChange> filter(Filters<CitizenChange> filters) {
         return filters
+                .add(filters.get("q"), q -> Names.matching(q, root -> root.join("citizen")))
                 .equal(filters.getInt("citizenId"), root -> root.get("citizen").get("id"))
                 .build();
     }

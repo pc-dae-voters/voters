@@ -12,8 +12,8 @@ import org.springframework.stereotype.Service;
 import java.util.Set;
 
 /**
- * Service for marriages. List filters: citizenId, either partner, and current, true for marriages that have not
- * ended in divorce.
+ * Service for marriages. List filters: q, words in either partner's name, citizenId, either partner, and current, true
+ * for marriages that have not ended in divorce.
  */
 @Service
 public class MarriageService extends CrudService<Marriage, MarriageDto, Integer> {
@@ -58,6 +58,8 @@ public class MarriageService extends CrudService<Marriage, MarriageDto, Integer>
     @Override
     protected Specification<Marriage> filter(Filters<Marriage> filters) {
         return filters
+                .add(filters.get("q"), q -> Specification.anyOf(Names.matching(q, root -> root.join("partner1")),
+                        Names.matching(q, root -> root.join("partner2"))))
                 .add(filters.getInt("citizenId"), id -> (root, query, cb) -> cb.or(
                         cb.equal(root.get("partner1").get("id"), id), cb.equal(root.get("partner2").get("id"), id)))
                 .add(filters.getBoolean("current"), current -> (root, query, cb) ->

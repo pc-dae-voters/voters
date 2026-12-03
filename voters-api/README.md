@@ -144,24 +144,26 @@ The resources, their list filters and fields. Read-only fields, e.g. the names o
 
 | Resource | Filters | Writable fields | Read-only fields |
 | --- | --- | --- | --- |
-| `voters` | `q`, words in the name, `citizenId`, `addressId`, `postcode`, the start of the postcode, `placeId`, `place`, part of the place's name, `constituencyId`, `constituency`, part of the constituency's name, `openRegister` | `citizenId`*, `addressId`*, `openRegister`, default `false`, `registrationDate`, default today | `id`, `citizenName`, `address`, `postcode`, `placeName`, `constituencyId`, `constituencyName` |
+| `voters` | `q`, words in the voter's name, `citizenId`, `postcode`, the start of the postcode, `place`, part of the place's name, `constituency`, part of the constituency's name, `openRegister` | `citizenId`*, `addressId`*, `openRegister`, default `false`, `registrationDate`, default today | `id`, `citizenName`, `address`, `postcode`, `placeName`, `constituencyId`, `constituencyName` |
 | `citizens` | `q`, words in the name, `firstName`, `surname`, `gender`, `statusCode`, `alive` | `statusId` or `statusCode`, `firstNameId` or `firstName`, `surnameId` or `surname`, `gender`, `M` or `F`, `died` | `id`, `statusDescription`, `birthDate`, `voterId` |
 | `constituencies` | `q`, part of the name or code, `nation`, `region` | `code`, `name`*, `tla`, `nation`, `region`, `ctype`, `area` | `id` |
-| `postcodes` | `q`, the start of the postcode, `conCode`, `constituency`, part of the constituency's name | `postcode`*, the id, `conCode`* | `constituencyId`, `constituencyName` |
-| `addresses` | `q`, part of the address, `postcode`, `placeId`, `place`, part of the place's name, `constituencyId`, `constituency`, part of the constituency's name | `address`*, `postcode`*, `placeId`, `constituencyId`, `countryId` | `id`, `placeName`, `constituencyName`, `countryName` |
-| `places` | `q`, part of the name, `countryId` | `name`*, `countryId` | `id`, `countryName` |
+| `postcodes` | `q`, the start of the postcode, `constituency`, part of the constituency's name, `conCode` | `postcode`*, the id, `conCode`* | `constituencyId`, `constituencyName` |
+| `addresses` | `q`, part of the address, `postcode`, `place`, part of the place's name, `constituency`, part of the constituency's name | `address`*, `postcode`*, `placeId`, `constituencyId`, `countryId` | `id`, `placeName`, `constituencyName`, `countryName` |
+| `places` | `q`, part of the name, `country`, part of the country's name | `name`*, `countryId` | `id`, `countryName` |
 | `countries` | `q`, part of the name | `name`* | `id` |
-| `births` | `citizenId`, `fatherId`, `motherId`, `parentId`, either parent, `placeId` | `citizenId`, `date`*, `firstNameId` or `firstName`, `surnameId` or `surname`, `gender`, `placeId`, `fatherId`, `motherId` | `id`, `citizenName`, `placeName`, `fatherName`, `motherName` |
-| `marriages` | `citizenId`, either partner, `current`, `true` if not divorced | `partner1Id`*, `partner2Id`*, `marriedDate`*, `divorcedDate` | `id`, `partner1Name`, `partner2Name` |
-| `citizen-changes` | `citizenId` | `citizenId`*, `changeDate`*, `details`, a JSON object | `id`, `citizenName` |
+| `births` | `q`, words in the citizen's name, `citizenId`, `parent`, words in either parent's name, `parentId`, either parent, `place`, part of the place's name | `citizenId`, `date`*, `firstNameId` or `firstName`, `surnameId` or `surname`, `gender`, `placeId`, `fatherId`, `motherId` | `id`, `citizenName`, `placeName`, `fatherName`, `motherName` |
+| `marriages` | `q`, words in either partner's name, `citizenId`, either partner, `current`, `true` if not divorced | `partner1Id`*, `partner2Id`*, `marriedDate`*, `divorcedDate` | `id`, `partner1Name`, `partner2Name` |
+| `citizen-changes` | `q`, words in the citizen's name, `citizenId` | `citizenId`*, `changeDate`*, `details`, a JSON object | `id`, `citizenName` |
 | `first-names` | `q`, part of the name, `gender` | `name`*, `gender` | `id` |
 | `surnames` | `q`, part of the name | `name`* | `id` |
 | `citizen-statuses` | | `code`*, `description` | `id` |
-| `users` | `q`, part of the username, `citizenId` | `username`, default the citizen's id, `citizenId`, `password`, write-only, required to create, kept if not given, `context`, the user's roles | `id`, `citizenName` |
+| `users` | `q`, part of the username, `name`, words in the citizen's name, `citizenId` | `username`, default the citizen's id, `citizenId`, `password`, write-only, required to create, kept if not given, `context`, the user's roles | `id`, `citizenName` |
 
 \* required.
 
-- Filters are combined with AND, absent or blank ones are ignored. Text filters are case insensitive.
+- Filters are combined with AND, absent or blank ones are ignored. Text filters are case insensitive, words in a name match the start or middle of the first name or surname, e.g. `jo smi` matches John Smith.
+- Every resource also has an `id` filter, the record's own id, e.g. `/api/citizens?id=115`.
+- A citizen's records can be found by their citizen id, `citizenId`, as well as their name. The ids of the other records a record refers to are filters too, for exact links, which the web UI's related lists use: voters' `addressId`, `placeId` and `constituencyId`, addresses' `placeId` and `constituencyId`, places' `countryId`, and births' `fatherId`, `motherId` and `placeId`.
 - A citizen's or birth's name can be given by name rather than id, a name that doesn't exist is added. A status can be given by its code, `A` Active, `B` British Citizen, `N` Naturalized or `F` Foreign National.
 - Postcodes are stored in upper case without spaces, e.g. `SW1A2AA`. The API normalises the postcodes you give, in filters and in a postcode's id, so `sw1a 2aa` is the same postcode.
 - An address's constituency is its `constituencyId`, or, as the loaders leave that unset, its postcode's constituency.

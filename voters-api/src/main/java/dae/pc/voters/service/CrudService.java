@@ -49,7 +49,7 @@ public abstract class CrudService<E, D, ID> {
     /** Copies the DTO's writable fields to the entity, resolving references to other entities. */
     protected abstract void apply(D dto, E entity);
 
-    /** The list filters for the request's query parameters, all records by default. */
+    /** The list filters for the request's query parameters, all records by default. Every list also has an id filter. */
     protected Specification<E> filter(Filters<E> filters) {
         return filters.build();
     }
@@ -79,7 +79,8 @@ public abstract class CrudService<E, D, ID> {
         if (pageable.getSort().isUnsorted()) {
             pageable = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), defaultSort());
         }
-        return repository.findAll(filter(new Filters<>(params)).and(access), pageable).map(this::toDto);
+        Filters<E> filters = new Filters<>(params);
+        return repository.findAll(filter(filters).and(byId(filters.get("id"))).and(access), pageable).map(this::toDto);
     }
 
     @Transactional(readOnly = true)
@@ -117,6 +118,26 @@ public abstract class CrudService<E, D, ID> {
 
     public String getResource() {
         return resource;
+    }
+
+    /**
+     * Every list's id filter, the record with the id, the id is converted to the record's id type.
+     */
+    private Specification<E> byId(String id) {
+        if (id == null) {
+            return (root, query, cb) -> cb.conjunction();
+        }
+        return (root, query, cb) -> {
+            var idAttribute = root.getModel().getId(root.getModel().getIdType().getJavaType());
+            Class<?> type = idAttribute.getJavaType();
+            Object value;
+            try {
+                value = type == Integer.class ? Integer.valueOf(id) : type == Long.class ? Long.valueOf(id) : id;
+            } catch (NumberFormatException e) {
+                throw new BadRequestException("id must be a number, not '" + id + "'");
+            }
+            return cb.equal(root.get(idAttribute.getName()), value);
+        };
     }
 
     /**

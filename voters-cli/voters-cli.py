@@ -36,20 +36,20 @@ RESOURCES = {
 }
 
 FILTERS = {
-    "voters": "q (name), citizenId, addressId, postcode, placeId, place, constituencyId, constituency, openRegister",
+    "voters": "q (name), citizenId, postcode, place, constituency, openRegister",
     "citizens": "q (name), firstName, surname, gender, statusCode, alive",
     "constituencies": "q (name or code), nation, region",
     "postcodes": "q (postcode prefix), conCode, constituency",
-    "addresses": "q (address), postcode, placeId, place, constituencyId, constituency",
-    "places": "q (name), countryId",
+    "addresses": "q (address), postcode, place, constituency",
+    "places": "q (name), country",
     "countries": "q (name)",
-    "births": "citizenId, fatherId, motherId, parentId, placeId",
-    "marriages": "citizenId, current",
-    "citizen-changes": "citizenId",
+    "births": "q (name), citizenId, parent (name), parentId, place",
+    "marriages": "q (either partner's name), citizenId (either partner), current",
+    "citizen-changes": "q (citizen's name), citizenId",
     "first-names": "q (name), gender",
     "surnames": "q (name)",
     "citizen-statuses": "",
-    "users": "q (username), citizenId",
+    "users": "q (username), name (citizen's name), citizenId",
 }
 
 TOKENS_FILE = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "voters-cli",
@@ -197,7 +197,9 @@ def resource_arg(value):
 
 
 def cmd_resources(client, args):
-    rows = [{"resource": name, "filters": FILTERS[name]} for name in RESOURCES]
+    # Every resource also has an id filter, and the ids of the records they refer to, e.g. citizenId, see the API's
+    # README.md
+    rows = [{"resource": name, "filters": ", ".join(f for f in ("id", FILTERS[name]) if f)} for name in RESOURCES]
     output(args, rows, ["resource", "filters"])
 
 

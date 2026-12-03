@@ -24,7 +24,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Service for users. List filters: q, part of the username, and citizenId. Giving a user roles needs the GRANT role in
+ * Service for users. List filters: q, part of the username, name, words in the citizen's name, and citizenId. Giving a user roles needs the GRANT role in
  * the users scope, and taking them away the REVOKE role, nationally for national roles, or in the constituency for a
  * constituency's roles. Users can only grant roles they hold themselves, in that scope and constituency, or nationally.
  * setContext only changes a user's roles, so it needs GRANT or REVOKE, but not UPDATE.
@@ -157,6 +157,7 @@ public class UserService extends CrudService<User, UserDto, Integer> {
     protected Specification<User> filter(Filters<User> filters) {
         return filters
                 .add(filters.get("q"), q -> (root, query, cb) -> Filters.contains(cb, root.get("username"), q))
+                .add(filters.get("name"), n -> Names.matching(n, root -> root.join("citizen")))
                 .equal(filters.getInt("citizenId"), root -> root.get("citizen").get("id"))
                 .build();
     }

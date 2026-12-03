@@ -96,22 +96,22 @@ The resources are the API's, `/api/<resource>`:
 
 | Resource | Id | Filters |
 | --- | --- | --- |
-| `voters` | Number | `q`, words in the name, `citizenId`, `addressId`, `postcode`, the start of the postcode, `placeId`, `place`, `constituencyId`, `constituency`, `openRegister` |
-| `citizens` | Number | `q`, words in the name, `firstName`, `surname`, `gender`, `M` or `F`, `statusCode`, `alive`, `true` or `false` |
+| `voters` | Number | `q`, words in the voter's name, `citizenId`, `postcode`, the start of the postcode, `place`, part of the place's name, `constituency`, part of the constituency's name, `openRegister` |
+| `citizens` | Number | `q`, words in the name, `firstName`, `surname`, `gender`, `statusCode`, `alive` |
 | `constituencies` | Number | `q`, part of the name or code, `nation`, `region` |
-| `postcodes` | Postcode | `q`, the start of the postcode, `conCode`, `constituency` |
-| `addresses` | Number | `q`, part of the address, `postcode`, `placeId`, `place`, `constituencyId`, `constituency` |
-| `places` | Number | `q`, part of the name, `countryId` |
+| `postcodes` | Postcode | `q`, the start of the postcode, `constituency`, part of the constituency's name, `conCode` |
+| `addresses` | Number | `q`, part of the address, `postcode`, `place`, part of the place's name, `constituency`, part of the constituency's name |
+| `places` | Number | `q`, part of the name, `country`, part of the country's name |
 | `countries` | Number | `q`, part of the name |
-| `births` | Number | `citizenId`, `fatherId`, `motherId`, `parentId`, either parent, `placeId` |
-| `marriages` | Number | `citizenId`, either partner, `current`, `true` for marriages that haven't ended in divorce |
-| `citizen-changes` | Number | `citizenId` |
+| `births` | Number | `q`, words in the citizen's name, `citizenId`, `parent`, words in either parent's name, `parentId`, either parent, `place`, part of the place's name |
+| `marriages` | Number | `q`, words in either partner's name, `citizenId`, either partner, `current`, `true` if not divorced |
+| `citizen-changes` | Number | `q`, words in the citizen's name, `citizenId` |
 | `first-names` | Number | `q`, part of the name, `gender` |
 | `surnames` | Number | `q`, part of the name |
 | `citizen-statuses` | Number | |
-| `users` | Number | `q`, part of the username, `citizenId` |
+| `users` | Number | `q`, part of the username, `name`, words in the citizen's name, `citizenId` |
 
-Text filters are case insensitive. Postcodes are stored in upper case without spaces, the API normalises the ones you give, so `sw1a 2aa` matches `SW1A2AA`.
+Every resource also has an `id` filter, its records' own ids, and the ids of the other records they refer to, e.g. `addressId`, see [voters-api/README.md](../voters-api/README.md#api-endpoints). Text filters are case insensitive, words in a name match the start or middle of the first name or surname, e.g. `-f q="jo smi"` matches John Smith. Postcodes are stored in upper case without spaces, the API normalises the ones you give, so `sw1a 2aa` matches `SW1A2AA`.
 
 ### Listing records
 

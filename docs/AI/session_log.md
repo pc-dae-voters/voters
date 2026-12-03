@@ -242,3 +242,19 @@ entity/Address.java, ConPostcode.java, repository/ConstituencyRepository.java, s
 VoterService.java, PostcodeService.java, static/js/app.js, voters-cli/voters-cli.py, voters-api/README.md,
 voters-cli/README.md, docs/AI/session_log.md; aws-eks-voters: local-cluster/apps/inputs/apps.yaml,
 target-cluster/apps/inputs/apps.yaml
+
+## 2026-12-03 - Filter by names, and by the record's own id and citizen id, 0.0.6
+
+**Request:** Filter on full or partial names rather than other records' ids, in the UI and API, with an id filter for
+the record's own id, and search by citizen id in the other lists too.
+
+**Response:** Every list has an id filter, the record's own id. Added name filters: births by citizen, parent and place
+names, marriages by either partner's name, record changes by the citizen's name, places by country name and users by
+the citizen's name, joining voters, addresses and postcodes' place and constituency names. The UI's filter forms
+use the names and citizen ID rather than other records' ids, which the API keeps for exact links, e.g. the related
+lists. Tested on a copy of the kind database and in Chrome. Built 0.0.6, deployed to kind and EKS.
+
+**Files modified:** service/CrudService.java, BirthService.java, MarriageService.java, CitizenChangeService.java,
+PlaceService.java, UserService.java, voters-api/pom.xml, static/js/app.js, voters-cli/voters-cli.py,
+voters-api/README.md, voters-cli/README.md, docs/AI/session_log.md; aws-eks-voters: local-cluster and target-cluster
+apps/inputs/apps.yaml

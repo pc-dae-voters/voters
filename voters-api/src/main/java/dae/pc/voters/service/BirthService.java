@@ -7,6 +7,7 @@ import dae.pc.voters.repository.CitizenRepository;
 import dae.pc.voters.repository.PlaceRepository;
 import dae.pc.voters.security.ResourcePolicy;
 import dae.pc.voters.security.UserSync;
+import jakarta.persistence.criteria.JoinType;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
@@ -14,7 +15,8 @@ import org.springframework.stereotype.Service;
 import java.util.Set;
 
 /**
- * Service for birth records. List filters: citizenId, fatherId, motherId, parentId, either parent, and placeId.
+ * Service for birth records. List filters: q, words in the citizen's name, parent, words in either parent's name, place,
+ * part of the place's name, citizenId, fatherId, motherId, parentId, either parent, and placeId.
  */
 @Service
 public class BirthService extends CrudService<Birth, BirthDto, Integer> {
@@ -73,6 +75,10 @@ public class BirthService extends CrudService<Birth, BirthDto, Integer> {
     @Override
     protected Specification<Birth> filter(Filters<Birth> filters) {
         return filters
+                .add(filters.get("q"), q -> Names.matching(q, root -> root.join("citizen")))
+                .add(filters.get("parent"), p -> Specification.anyOf(Names.matching(p, root -> root.join("father", JoinType.LEFT)),
+                        Names.matching(p, root -> root.join("mother", JoinType.LEFT))))
+                .add(filters.get("place"), p -> (root, query, cb) -> Filters.contains(cb, root.join("place").get("name"), p))
                 .equal(filters.getInt("citizenId"), root -> root.get("citizen").get("id"))
                 .equal(filters.getInt("fatherId"), root -> root.get("father").get("id"))
                 .equal(filters.getInt("motherId"), root -> root.get("mother").get("id"))

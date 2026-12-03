@@ -33,8 +33,8 @@ const RESOURCES = {
       col('registrationDate', 'Registered', { sort: 'registrationDate' }),
     ],
     filters: [
-      field('q', 'Name'), field('postcode', 'Postcode'), field('place', 'Place'), field('constituency', 'Constituency'),
-      field('openRegister', 'Open register', { type: 'bool' }),
+      field('id', 'Voter ID', { type: 'number' }), field('q', 'Name'), field('citizenId', 'Citizen ID', { type: 'number' }), field('postcode', 'Postcode'), field('place', 'Place'),
+      field('constituency', 'Constituency'), field('openRegister', 'Open register', { type: 'bool' }),
     ],
     fields: [
       field('citizenId', 'Citizen', { type: 'ref', ref: 'citizens', required: true }),
@@ -57,7 +57,7 @@ const RESOURCES = {
       col('voterId', 'Voter', { link: link('voters', 'voterId') }),
     ],
     filters: [
-      field('q', 'Name'),
+      field('id', 'Citizen ID', { type: 'number' }), field('q', 'Name'),
       field('gender', 'Gender', { type: 'select', options: ['M', 'F'] }),
       field('statusCode', 'Status', { type: 'select', optionsFrom: 'citizen-statuses', optionValue: 'code', optionLabel: 'description' }),
       field('alive', 'Alive', { type: 'bool' }),
@@ -113,7 +113,7 @@ const RESOURCES = {
       col('placeName', 'Place', { sort: 'place.name', link: link('places', 'placeId') }),
       col('constituencyName', 'Constituency', { sort: 'constituencyName', link: link('constituencies', 'constituencyId') }),
     ],
-    filters: [field('q', 'Address'), field('postcode', 'Postcode'), field('place', 'Place'), field('constituency', 'Constituency')],
+    filters: [field('id', 'Address ID', { type: 'number' }), field('q', 'Address'), field('postcode', 'Postcode'), field('place', 'Place'), field('constituency', 'Constituency')],
     fields: [
       field('address', 'Address', { required: true, wide: true }),
       field('postcode', 'Postcode', { required: true }),
@@ -151,7 +151,7 @@ const RESOURCES = {
       col('name', 'Name', { sort: 'name', link: link('places', 'id') }),
       col('countryName', 'Country', { link: link('countries', 'countryId') }),
     ],
-    filters: [field('q', 'Name')],
+    filters: [field('q', 'Name'), field('country', 'Country')],
     fields: [field('name', 'Name', { required: true }), field('countryId', 'Country', { type: 'ref', ref: 'countries' })],
     related: r => [
       { title: 'Addresses', resource: 'addresses', params: { placeId: r.id }, add: { placeId: r.id } },
@@ -179,7 +179,7 @@ const RESOURCES = {
       col('fatherName', 'Father', { link: link('citizens', 'fatherId') }),
       col('motherName', 'Mother', { link: link('citizens', 'motherId') }),
     ],
-    filters: [field('citizenId', 'Citizen ID', { type: 'number' }), field('parentId', 'Parent ID', { type: 'number' })],
+    filters: [field('id', 'Birth ID', { type: 'number' }), field('q', 'Name'), field('citizenId', 'Citizen ID', { type: 'number' }), field('parent', 'Parent\'s name'), field('place', 'Place')],
     fields: [
       field('citizenId', 'Citizen', { type: 'ref', ref: 'citizens' }),
       field('date', 'Date of birth', { type: 'date', required: true }),
@@ -200,7 +200,7 @@ const RESOURCES = {
       col('marriedDate', 'Married', { sort: 'marriedDate' }),
       col('divorcedDate', 'Divorced', { sort: 'divorcedDate' }),
     ],
-    filters: [field('citizenId', 'Citizen ID', { type: 'number' }), field('current', 'Still married', { type: 'bool' })],
+    filters: [field('id', 'Marriage ID', { type: 'number' }), field('q', 'Partner\'s name'), field('citizenId', 'Partner\'s citizen ID', { type: 'number' }), field('current', 'Still married', { type: 'bool' })],
     fields: [
       field('partner1Id', 'Partner', { type: 'ref', ref: 'citizens', required: true }),
       field('partner2Id', 'Partner', { type: 'ref', ref: 'citizens', required: true }),
@@ -217,7 +217,7 @@ const RESOURCES = {
       col('changeDate', 'Date', { sort: 'changeDate' }),
       col('details', 'Details', { json: true }),
     ],
-    filters: [field('citizenId', 'Citizen ID', { type: 'number' })],
+    filters: [field('id', 'Change ID', { type: 'number' }), field('q', 'Citizen\'s name'), field('citizenId', 'Citizen ID', { type: 'number' })],
     fields: [
       field('citizenId', 'Citizen', { type: 'ref', ref: 'citizens', required: true }),
       field('changeDate', 'Date', { type: 'date', required: true }),
@@ -249,7 +249,7 @@ const RESOURCES = {
       col('citizenName', 'Citizen', { link: link('citizens', 'citizenId') }),
       col('context', 'Roles', { json: true }),
     ],
-    filters: [field('q', 'Username'), field('citizenId', 'Citizen ID', { type: 'number' })],
+    filters: [field('id', 'User ID', { type: 'number' }), field('q', 'Username'), field('name', 'Citizen\'s name'), field('citizenId', 'Citizen ID', { type: 'number' })],
     fields: [
       field('username', 'Username', { hint: 'Defaults to the citizen\'s ID' }),
       field('citizenId', 'Citizen', { type: 'ref', ref: 'citizens' }),

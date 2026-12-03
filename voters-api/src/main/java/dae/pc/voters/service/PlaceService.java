@@ -15,7 +15,7 @@ import org.springframework.stereotype.Service;
 import java.util.Set;
 
 /**
- * Service for places. List filters: q, part of the name, and countryId.
+ * Service for places. List filters: q, part of the name, country, part of the country's name, and countryId.
  */
 @Service
 public class PlaceService extends CrudService<Place, PlaceDto, Integer> {
@@ -50,6 +50,7 @@ public class PlaceService extends CrudService<Place, PlaceDto, Integer> {
     protected Specification<Place> filter(Filters<Place> filters) {
         return filters
                 .add(filters.get("q"), q -> (root, query, cb) -> Filters.contains(cb, root.get("name"), q))
+                .add(filters.get("country"), c -> (root, query, cb) -> Filters.contains(cb, root.join("country").get("name"), c))
                 .equal(filters.getInt("countryId"), root -> root.get("country").get("id"))
                 .build();
     }
