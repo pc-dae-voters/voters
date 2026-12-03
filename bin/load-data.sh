@@ -80,5 +80,6 @@ run_python_loader "load-address-places.py" --input-folder "$ADDRESSES_FOLDER"
 run_python_loader "load-addresses.py" --input-folder "$ADDRESSES_FOLDER"
 run_python_loader "load-synthetic-people.py" --num-people "$NUM_PEOPLE" --random-seed "$RANDOM_SEED"
 run_python_loader "load-voters.py" --num-people "$NUM_PEOPLE" --random-seed "$RANDOM_SEED"
+run_python_loader "load-users.py"
 
 echo "Data loading process completed." 

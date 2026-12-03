@@ -15,7 +15,7 @@ public class CountryService extends CrudService<Country, CountryDto, Integer> {
 
     @Autowired
     public CountryService(CountryRepository repository) {
-        super(repository, "Country");
+        super(repository, "Country", "countries");
     }
 
     @Override

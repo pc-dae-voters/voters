@@ -87,3 +87,52 @@ deploy/kind/kustomization.yaml, voters-db.yaml, voters-loader.yaml, README.md, d
 (deleted), bin/setup-aws.sh, README.md, docs/AI/session_log.md; aws-eks-voters: target-cluster/apps/inputs/apps.yaml,
 local-cluster/apps/inputs/apps.yaml, target-cluster/flux/voters-infra.yaml (deleted), README.md; mac-k8s:
 local-cluster/resourcesets/apps.yaml, bin/lib.sh, terraform/aws/eks/tf-runner.tf, README.md
+
+## 2026-12-03 - Documentation for the CLI and using the API with curl
+
+**Request:** There is no documentation on how to use the CLI or access the API with curl.
+
+**Response:** Added voters-cli/README.md, which voters-cli.py's docstring already referred to: connecting to a local,
+kind or EKS API, the commands, resources and filters, listing, creating, updating and deleting with examples, and
+errors. Rewrote voters-api/README.md's endpoint, data model, pagination and error sections, which described the API
+before the CRUD rewrite, e.g. /api/citizens/gender/{gender}, with the generic CRUD endpoints, each resource's filters
+and writable and read-only fields, the extra endpoints, the page JSON, problem detail errors, the PG* settings, and a
+new "Using the API with curl" section. Linked both from README.md. Checked the read-only CLI and curl examples against
+the kind cluster's API; the create, update and delete examples weren't run, as writes to the cluster were not allowed.
+
+**Files modified:** voters-cli/README.md (new), voters-api/README.md, README.md, docs/AI/session_log.md
+
+## 2026-12-03 - Access control: users, roles, scopes, sign in and tokens
+
+**Request:** Implement docs/spec/design.md's access control, aspect oriented access control in the Java code limiting
+what's returned by identity and role, users, roles and scopes tables, every adult citizen a user with the password
+password-<citizen id>, own and children's records for citizens, with a sign in screen for the web UI and tokens for
+the CLI and API.
+
+**Response:** Added db/roles.sql, scopes.sql (the design's groups, defining each scope's resources and operations,
+so scopes can be added without code changes), users.sql (with sync_citizen_users, which adds living adult citizens
+and removes the dead, bcrypt via pgcrypto) and auth-keys.sql, db/load-users.py, run by bin/load-data.sh, and
+create-tables.sh's --no-dependencies to add them to a loaded database. The API's security package: Grants parses
+users' contexts (the design's JSON isn't valid, documented the form used, the design's list form is accepted),
+AccessControl works out a user's access per resource and operation, AccessControlAspect applies it to every
+CrudService operation and @AccessChecked method, restricting lists in the query and rolling back changes outside the
+user's access. Each service has an access policy; a citizen's domicile is their voter address, or their parents'.
+JWT bearer tokens from POST /api/auth/login, revoked by a token version on password change or logout, signed with a
+key in auth_keys or VOTERS_JWT_SECRET; /api/auth/me, /password, /logout; /api/users and /users/{id}/context
+(GRANT/REVOKE per constituency); /api/access/scopes and /roles; statistics count only readable records; admin user
+added at startup. Web UI sign in screen, account page, role editing, and only permitted sections and buttons shown.
+voters-cli login, logout, whoami, passwd, access, grant, revoke and the users resource. 15 unit tests pass. Tested
+end to end against a local copy of the kind database (citizens' own and children's records, constituency staff,
+rollback of out of scope changes, registrars, locations, grant/revoke, death removing the user, token revocation,
+the CLI, and the web UI in Chrome). Found and fixed token revocation within the same second as issue (switched from a
+timestamp to a token version) and that GRANT-only users couldn't change roles (added the context endpoint). Not
+deployed to kind or EKS; existing databases need the new tables, see the READMEs.
+
+**Files modified:** db/roles.sql, db/scopes.sql, db/users.sql, db/auth-keys.sql, db/load-users.py (new),
+bin/create-tables.sh, bin/load-data.sh, voters-api/pom.xml, application.yml, security/* (new), config/SecurityConfig.java,
+controller/AuthController.java, AccessController.java, UserController.java (new), CrudController.java,
+ApiExceptionHandler.java, service/CrudService.java and every service, Domicile.java, UserService.java (new),
+StatisticsService.java, entity/User, Role, Scope, AuthKey, repositories, dto/* (new auth and user DTOs),
+src/test/java/dae/pc/voters/security/* (new), static/index.html, js/app.js, css/app.css, voters-cli/voters-cli.py,
+deploy/api/voters-api.yaml, docs/spec/access-control.md (new), README.md, voters-api/README.md, voters-cli/README.md,
+deploy/kind/README.md, CLAUDE.md, docs/AI/session_log.md

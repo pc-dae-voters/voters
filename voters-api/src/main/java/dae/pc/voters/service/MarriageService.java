@@ -4,9 +4,12 @@ import dae.pc.voters.dto.MarriageDto;
 import dae.pc.voters.entity.Marriage;
 import dae.pc.voters.repository.CitizenRepository;
 import dae.pc.voters.repository.MarriageRepository;
+import dae.pc.voters.security.ResourcePolicy;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
+
+import java.util.Set;
 
 /**
  * Service for marriages. List filters: citizenId, either partner, and current, true for marriages that have not
@@ -19,7 +22,7 @@ public class MarriageService extends CrudService<Marriage, MarriageDto, Integer>
 
     @Autowired
     public MarriageService(MarriageRepository repository, CitizenRepository citizenRepository) {
-        super(repository, "Marriage");
+        super(repository, "Marriage", "marriages");
         this.citizenRepository = citizenRepository;
     }
 
@@ -60,5 +63,26 @@ public class MarriageService extends CrudService<Marriage, MarriageDto, Integer>
                 .add(filters.getBoolean("current"), current -> (root, query, cb) ->
                         current ? cb.isNull(root.get("divorcedDate")) : cb.isNotNull(root.get("divorcedDate")))
                 .build();
+    }
+
+    /**
+     * A marriage is in both partners' domiciles' constituencies, and is both partners' own record.
+     */
+    @Override
+    public ResourcePolicy<Marriage> accessPolicy() {
+        return new ResourcePolicy<>() {
+            @Override
+            public Specification<Marriage> in(Set<Integer> constituencies) {
+                return (root, query, cb) -> cb.or(
+                        Domicile.citizenIn(root.get("partner1").get("id"), constituencies, query, cb),
+                        Domicile.citizenIn(root.get("partner2").get("id"), constituencies, query, cb));
+            }
+
+            @Override
+            public Specification<Marriage> own(Set<Integer> citizenIds) {
+                return (root, query, cb) -> cb.or(root.get("partner1").get("id").in(citizenIds),
+                        root.get("partner2").get("id").in(citizenIds));
+            }
+        };
     }
 }

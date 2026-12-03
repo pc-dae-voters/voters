@@ -96,6 +96,14 @@ a:hover { text-decoration: underline; }
 
 .nav-toggle { display: none; }
 
+.topbar-end { display: flex; align-items: center; gap: 12px; }
+.user { display: flex; align-items: center; gap: 10px; font-size: 14px; }
+.user a { font-weight: 600; }
+
+form.login { display: grid; gap: 12px; max-width: 380px; margin: 48px auto; }
+form.login h1 { margin-bottom: 0; }
+form.login p { margin: 0; }
+
 .layout {
   display: grid;
   grid-template-columns: 220px minmax(0, 1fr);

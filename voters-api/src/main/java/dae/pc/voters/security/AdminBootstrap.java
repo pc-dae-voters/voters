@@ -1,0 +1,91 @@
+package dae.pc.voters.security;
+
+import dae.pc.voters.entity.Scope;
+import dae.pc.voters.entity.User;
+import dae.pc.voters.repository.UserRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.ApplicationArguments;
+import org.springframework.boot.ApplicationRunner;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.security.SecureRandom;
+import java.util.Base64;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Adds the administrator, voters.security.admin-username, default admin, if there isn't a user with that name, with
+ * the ADMIN role nationally in every scope, and the GRANT and REVOKE roles in the users scope. Its password is
+ * VOTERS_ADMIN_PASSWORD, or, if that isn't set, a random password, which is logged. The password is only set when the
+ * administrator is added.
+ */
+@Component
+public class AdminBootstrap implements ApplicationRunner {
+
+    private static final Logger log = LoggerFactory.getLogger(AdminBootstrap.class);
+
+    private final UserRepository userRepository;
+    private final AccessControl accessControl;
+    private final PasswordEncoder passwordEncoder;
+    private final TransactionTemplate transaction;
+    private final String username;
+    private final String password;
+
+    public AdminBootstrap(UserRepository userRepository, AccessControl accessControl, PasswordEncoder passwordEncoder,
+                          PlatformTransactionManager transactionManager,
+                          @Value("${voters.security.admin-username:admin}") String username,
+                          @Value("${voters.security.admin-password:}") String password) {
+        this.userRepository = userRepository;
+        this.accessControl = accessControl;
+        this.passwordEncoder = passwordEncoder;
+        this.transaction = new TransactionTemplate(transactionManager);
+        this.username = username;
+        this.password = password;
+    }
+
+    @Override
+    public void run(ApplicationArguments args) {
+        try {
+            transaction.executeWithoutResult(status -> addAdmin());
+        } catch (RuntimeException e) {
+            // E.g. the users tables haven't been created, see README.md, the API still starts
+            log.error("Can't add the administrator user {}: {}", username, e.getMessage());
+        }
+    }
+
+    private void addAdmin() {
+        if (userRepository.findByUsername(username).isPresent()) {
+            return;
+        }
+        Map<String, Object> scopes = new LinkedHashMap<>();
+        for (Scope scope : accessControl.scopes()) {
+            scopes.put(scope.getName(), Map.of("national",
+                    scope.getName().equals("users") ? List.of("ADMIN", "GRANT", "REVOKE") : List.of("ADMIN")));
+        }
+        Map<String, Object> context = new LinkedHashMap<>();
+        context.put("scopes", scopes);
+        accessControl.parse(context);
+
+        String adminPassword = password;
+        if (adminPassword.isBlank()) {
+            byte[] random = new byte[18];
+            new SecureRandom().nextBytes(random);
+            adminPassword = Base64.getUrlEncoder().withoutPadding().encodeToString(random);
+            log.warn("Added the administrator user {} with the password {} , set VOTERS_ADMIN_PASSWORD to choose it, "
+                    + "or change it with POST /api/auth/password", username, adminPassword);
+        } else {
+            log.info("Added the administrator user {} with the password VOTERS_ADMIN_PASSWORD", username);
+        }
+        User admin = new User();
+        admin.setUsername(username);
+        admin.setPassword(passwordEncoder.encode(adminPassword));
+        admin.setContext(context);
+        userRepository.save(admin);
+    }
+}

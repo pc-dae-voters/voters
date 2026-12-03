@@ -15,7 +15,7 @@ public class FirstNameService extends CrudService<FirstName, FirstNameDto, Integ
 
     @Autowired
     public FirstNameService(FirstNameRepository repository) {
-        super(repository, "First name");
+        super(repository, "First name", "first-names");
     }
 
     @Override

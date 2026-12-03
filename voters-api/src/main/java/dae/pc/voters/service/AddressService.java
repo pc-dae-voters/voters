@@ -4,11 +4,13 @@ import dae.pc.voters.dto.AddressDto;
 import dae.pc.voters.entity.Address;
 import dae.pc.voters.entity.ConPostcode;
 import dae.pc.voters.entity.Constituency;
+import dae.pc.voters.entity.Voter;
 import dae.pc.voters.repository.AddressRepository;
 import dae.pc.voters.repository.ConPostcodeRepository;
 import dae.pc.voters.repository.ConstituencyRepository;
 import dae.pc.voters.repository.CountryRepository;
 import dae.pc.voters.repository.PlaceRepository;
+import dae.pc.voters.security.ResourcePolicy;
 import jakarta.persistence.criteria.From;
 import jakarta.persistence.criteria.Root;
 import jakarta.persistence.criteria.Subquery;
@@ -16,6 +18,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 
+import java.util.Set;
 import java.util.function.Function;
 
 /**
@@ -34,7 +37,7 @@ public class AddressService extends CrudService<Address, AddressDto, Integer> {
     public AddressService(AddressRepository repository, PlaceRepository placeRepository,
                           CountryRepository countryRepository, ConstituencyRepository constituencyRepository,
                           ConPostcodeRepository conPostcodeRepository) {
-        super(repository, "Address");
+        super(repository, "Address", "addresses");
         this.placeRepository = placeRepository;
         this.countryRepository = countryRepository;
         this.constituencyRepository = constituencyRepository;
@@ -112,6 +115,29 @@ public class AddressService extends CrudService<Address, AddressDto, Integer> {
             Root<ConPostcode> cp = postcodes.from(ConPostcode.class);
             postcodes.select(cp.get("postcode")).where(cb.equal(cp.get("conCode"), constituency.getCode()));
             return cb.or(byId, a.get("postcode").in(postcodes));
+        };
+    }
+
+    /**
+     * An address is in its constituency, and is the own record of the citizens registered to vote at it.
+     */
+    @Override
+    public ResourcePolicy<Address> accessPolicy() {
+        return new ResourcePolicy<>() {
+            @Override
+            public Specification<Address> in(Set<Integer> constituencies) {
+                return (root, query, cb) -> Domicile.addressIn(root, constituencies, query, cb);
+            }
+
+            @Override
+            public Specification<Address> own(Set<Integer> citizenIds) {
+                return (root, query, cb) -> {
+                    Subquery<Integer> addresses = query.subquery(Integer.class);
+                    Root<Voter> v = addresses.from(Voter.class);
+                    addresses.select(v.get("address").get("id")).where(v.get("citizen").get("id").in(citizenIds));
+                    return root.get("id").in(addresses);
+                };
+            }
         };
     }
 }

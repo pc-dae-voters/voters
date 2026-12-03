@@ -66,3 +66,20 @@ management:
 springdoc:
   swagger-ui:
     path: /swagger-ui.html
+
+# Access control, see the security package and docs/spec/access-control.md
+voters:
+  security:
+    # The administrator added at startup if it doesn't exist, a random password is logged if it isn't set
+    admin-username: ${VOTERS_ADMIN_USERNAME:admin}
+    admin-password: ${VOTERS_ADMIN_PASSWORD:}
+    # The key tokens are signed with, at least 32 bytes, base64 or text, the auth_keys table's newest key if not set
+    jwt-secret: ${VOTERS_JWT_SECRET:}
+    # How long tokens are valid for, and the longest a sign in can ask for, ISO 8601 durations
+    token-ttl: ${VOTERS_TOKEN_TTL:PT8H}
+    max-token-ttl: ${VOTERS_MAX_TOKEN_TTL:P30D}
+    # The bcrypt cost of passwords, and of the citizens' initial passwords, which are rehashed when they sign in
+    password-rounds: 10
+    initial-password-rounds: 4
+    # When citizens who have turned 18 are added as users, and those who have died removed
+    user-sync-cron: "0 30 2 * * *"

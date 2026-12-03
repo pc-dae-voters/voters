@@ -5,9 +5,13 @@ import dae.pc.voters.entity.Birth;
 import dae.pc.voters.repository.BirthRepository;
 import dae.pc.voters.repository.CitizenRepository;
 import dae.pc.voters.repository.PlaceRepository;
+import dae.pc.voters.security.ResourcePolicy;
+import dae.pc.voters.security.UserSync;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
+
+import java.util.Set;
 
 /**
  * Service for birth records. List filters: citizenId, fatherId, motherId, parentId, either parent, and placeId.
@@ -18,14 +22,16 @@ public class BirthService extends CrudService<Birth, BirthDto, Integer> {
     private final CitizenRepository citizenRepository;
     private final PlaceRepository placeRepository;
     private final Names names;
+    private final UserSync userSync;
 
     @Autowired
     public BirthService(BirthRepository repository, CitizenRepository citizenRepository,
-                        PlaceRepository placeRepository, Names names) {
-        super(repository, "Birth");
+                        PlaceRepository placeRepository, Names names, UserSync userSync) {
+        super(repository, "Birth", "births");
         this.citizenRepository = citizenRepository;
         this.placeRepository = placeRepository;
         this.names = names;
+        this.userSync = userSync;
     }
 
     @Override
@@ -74,5 +80,36 @@ public class BirthService extends CrudService<Birth, BirthDto, Integer> {
                         cb.equal(root.get("father").get("id"), id), cb.equal(root.get("mother").get("id"), id)))
                 .equal(filters.getInt("placeId"), root -> root.get("place").get("id"))
                 .build();
+    }
+
+    /**
+     * A birth is in the citizen's and their parents' domiciles' constituencies, and is the citizen's own record.
+     */
+    @Override
+    public ResourcePolicy<Birth> accessPolicy() {
+        return new ResourcePolicy<>() {
+            @Override
+            public Specification<Birth> in(Set<Integer> constituencies) {
+                return (root, query, cb) -> cb.or(
+                        Domicile.citizenIn(root.get("citizen").get("id"), constituencies, query, cb),
+                        Domicile.citizenIn(root.get("father").get("id"), constituencies, query, cb),
+                        Domicile.citizenIn(root.get("mother").get("id"), constituencies, query, cb));
+            }
+
+            @Override
+            public Specification<Birth> own(Set<Integer> citizenIds) {
+                return (root, query, cb) -> root.get("citizen").get("id").in(citizenIds);
+            }
+        };
+    }
+
+    /**
+     * The citizen may now be, or no longer be, an adult user.
+     */
+    @Override
+    protected void saved(Birth birth) {
+        if (birth.getCitizen() != null) {
+            userSync.sync(birth.getCitizen().getId());
+        }
     }
 }

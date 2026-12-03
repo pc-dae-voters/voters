@@ -4,9 +4,12 @@ import dae.pc.voters.dto.CitizenChangeDto;
 import dae.pc.voters.entity.CitizenChange;
 import dae.pc.voters.repository.CitizenChangeRepository;
 import dae.pc.voters.repository.CitizenRepository;
+import dae.pc.voters.security.ResourcePolicy;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
+
+import java.util.Set;
 
 /**
  * Service for changes to citizens' records. List filters: citizenId.
@@ -18,7 +21,7 @@ public class CitizenChangeService extends CrudService<CitizenChange, CitizenChan
 
     @Autowired
     public CitizenChangeService(CitizenChangeRepository repository, CitizenRepository citizenRepository) {
-        super(repository, "Citizen change");
+        super(repository, "Citizen change", "citizen-changes");
         this.citizenRepository = citizenRepository;
     }
 
@@ -46,5 +49,14 @@ public class CitizenChangeService extends CrudService<CitizenChange, CitizenChan
         return filters
                 .equal(filters.getInt("citizenId"), root -> root.get("citizen").get("id"))
                 .build();
+    }
+
+    /**
+     * A change is in its citizen's domicile's constituencies.
+     */
+    @Override
+    public ResourcePolicy<CitizenChange> accessPolicy() {
+        return constituencies -> (root, query, cb) ->
+                Domicile.citizenIn(root.get("citizen").get("id"), constituencies, query, cb);
     }
 }

@@ -35,7 +35,11 @@ This repo is designed to be used in two modes:
   - `load-*.py`: Python loaders/generators used by `bin/load-data.sh`
   - `requirements.txt`: Python deps for loaders
 - `voters-api/`
-  - Spring Boot REST API (see `voters-api/README.md`)
+  - Spring Boot REST API and web UI, see [voters-api/README.md](voters-api/README.md) for the endpoints and using them with curl
+- `voters-cli/`
+  - Command line client for the API, see [voters-cli/README.md](voters-cli/README.md)
+- `docs/spec/`
+  - `design.md`: the access control design, `access-control.md`: how it's implemented
 
 ## Data inputs
 
@@ -91,7 +95,7 @@ From `voters/`:
 ./bin/build-run.sh
 ```
 
-Or see `voters-api/README.md` for `mvn spring-boot:run`, Swagger/OpenAPI, etc.
+Or see `voters-api/README.md` for `mvn spring-boot:run`, Swagger/OpenAPI, etc. The web UI is at `http://localhost:8080/`. Users sign in: citizens aged 18 or over with their citizen id and the password `password-<citizen id>`, and the administrator, `admin`, with `VOTERS_ADMIN_PASSWORD`, or the random password the API logs when it first starts, see [voters-api/README.md](voters-api/README.md#authentication-and-access). To use the API from the command line, see [voters-cli/README.md](voters-cli/README.md), or with curl, [Using the API with curl](voters-api/README.md#using-the-api-with-curl).
 
 ## Quick start (kind)
 
@@ -195,6 +199,19 @@ The `voters-api` image is on Docker Hub, `docker.io/paulcarltondae/voters-api`, 
 ```
 
 The `deploy/api` folder has the API's manifests, used by `deploy/eks` and `deploy/kind`.
+
+Users must sign in, the administrator, `admin`, with the `voters-db` secret's `ADMIN_PASSWORD`, if the app's secret in `apps.yaml` has it, otherwise with the random password the API logs when it first starts, `kubectl logs -n voters deploy/voters-api | grep 'administrator user'`. A database loaded before access control was added needs its tables, run on the manager VM, from `voters/`:
+
+```bash
+./bin/create-tables.sh --tables roles,scopes,users,auth-keys --no-dependencies
+python3 db/load-users.py
+```
+
+Use the API from the command line with [voters-cli](voters-cli/README.md) or [curl](voters-api/README.md#using-the-api-with-curl), with the cluster repository's `resources/CA.cer` to verify the certificate:
+
+```bash
+./voters-cli/voters-cli.py --url https://voters.<ingress domain> --ca-cert <cluster repository>/resources/CA.cer stats
+```
 
 ### 3) Query the database from the EKS cluster
 

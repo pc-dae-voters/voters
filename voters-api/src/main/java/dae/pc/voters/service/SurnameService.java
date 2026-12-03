@@ -15,7 +15,7 @@ public class SurnameService extends CrudService<Surname, SurnameDto, Integer> {
 
     @Autowired
     public SurnameService(SurnameRepository repository) {
-        super(repository, "Surname");
+        super(repository, "Surname", "surnames");
     }
 
     @Override

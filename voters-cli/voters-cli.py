@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Command line client for the voters API, see README.md.
 
-Uses only the Python standard library. The API's URL is --url or VOTERS_API_URL, default http://localhost:8080.
+Uses only the Python standard library. The API's URL is --url or VOTERS_API_URL, default http://localhost:8080. Sign in
+with the login command, which saves the API's token in ~/.config/voters-cli/tokens.json, or set VOTERS_API_TOKEN.
 """
 
 import argparse
+import getpass
 import json
 import os
 import shutil
@@ -13,6 +15,7 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+from http import HTTPStatus
 
 # The API's resources, /api/<resource>, with the columns the table output shows by default
 RESOURCES = {
@@ -29,6 +32,7 @@ RESOURCES = {
     "first-names": ["id", "name", "gender"],
     "surnames": ["id", "name"],
     "citizen-statuses": ["id", "code", "description"],
+    "users": ["id", "username", "citizenId", "citizenName", "context"],
 }
 
 FILTERS = {
@@ -45,7 +49,11 @@ FILTERS = {
     "first-names": "q (name), gender",
     "surnames": "q (name)",
     "citizen-statuses": "",
+    "users": "q (username), citizenId",
 }
+
+TOKENS_FILE = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "voters-cli",
+                           "tokens.json")
 
 # Fields set by id or by name, see cmd_update
 NAMED_IDS = {"firstNameId": "firstName", "surnameId": "surname", "statusId": "statusCode"}
@@ -55,9 +63,27 @@ class ApiError(Exception):
     pass
 
 
+def load_tokens():
+    try:
+        with open(TOKENS_FILE, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def save_tokens(tokens):
+    """Saves the tokens, by API URL, readable only by the user."""
+    os.makedirs(os.path.dirname(TOKENS_FILE), mode=0o700, exist_ok=True)
+    fd = os.open(TOKENS_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(tokens, f, indent=2)
+
+
 class Client:
-    def __init__(self, url, ca_cert=None, insecure=False):
-        self.base = url.rstrip("/") + "/api/"
+    def __init__(self, url, ca_cert=None, insecure=False, token=None):
+        self.url = url.rstrip("/")
+        self.base = self.url + "/api/"
+        self.token = token or load_tokens().get(self.url)
         self.context = None
         if insecure:
             self.context = ssl._create_unverified_context()
@@ -70,6 +96,8 @@ class Client:
             url += "?" + urllib.parse.urlencode({k: v for k, v in params.items() if v is not None})
         data = json.dumps(body).encode() if body is not None else None
         req = urllib.request.Request(url, data=data, method=method, headers={"Accept": "application/json"})
+        if self.token:
+            req.add_header("Authorization", f"Bearer {self.token}")
         if data is not None:
             req.add_header("Content-Type", "application/json")
         try:
@@ -81,8 +109,11 @@ class Client:
                 problem = json.loads(e.read())
                 detail = problem.get("detail") or problem.get("error") or problem
             except ValueError:
-                detail = e.reason
-            raise ApiError(f"{e.code} {e.reason}: {detail}") from None
+                detail = e.reason or HTTPStatus(e.code).phrase
+            if e.code == 401 and path != "auth/login":
+                detail = f"{detail}, sign in with: voters-cli --url {self.url} login"
+            reason = e.reason or HTTPStatus(e.code).phrase
+            raise ApiError(f"{e.code} {reason}: {detail}") from None
         except urllib.error.URLError as e:
             raise ApiError(f"Can't reach the API at {self.base}: {e.reason}") from None
 
@@ -218,6 +249,114 @@ def cmd_update(client, args):
     output(args, client.request("PUT", path, body=record))
 
 
+def cmd_login(client, args):
+    username = args.username or input("Username: ")
+    password = sys.stdin.readline().rstrip("\n") if args.password_stdin else getpass.getpass("Password: ")
+    body = {"username": username, "password": password, "expiresInHours": args.expires_in_hours}
+    result = client.request("POST", "auth/login", body={k: v for k, v in body.items() if v is not None})
+    tokens = load_tokens()
+    tokens[client.url] = result["token"]
+    save_tokens(tokens)
+    user = result["user"]
+    print(f"Signed in to {client.url} as {user['name']} ({user['username']}), until {result['expiresAt']}",
+          file=sys.stderr)
+
+
+def cmd_logout(client, args):
+    if args.everywhere:
+        client.request("POST", "auth/logout")
+    tokens = load_tokens()
+    tokens.pop(client.url, None)
+    save_tokens(tokens)
+    print(f"Signed out of {client.url}{' everywhere' if args.everywhere else ''}", file=sys.stderr)
+
+
+def cmd_whoami(client, args):
+    me = client.request("GET", "auth/me")
+    if args.output == "json":
+        output(args, me)
+        return
+    print_record({"username": me["username"], "name": me["name"], "citizenId": me["citizenId"]})
+    print()
+    rows = [{"resource": r, "operations": ", ".join(ops)} for r, ops in me["permissions"].items()]
+    print_table(rows, ["resource", "operations"])
+
+
+def cmd_passwd(client, args):
+    current = getpass.getpass("Current password: ")
+    new = getpass.getpass("New password: ")
+    if new != getpass.getpass("New password again: "):
+        raise ApiError("The new passwords don't match")
+    result = client.request("POST", "auth/password", body={"currentPassword": current, "newPassword": new})
+    tokens = load_tokens()
+    tokens[client.url] = result["token"]
+    save_tokens(tokens)
+    print("Changed your password, your other sessions are signed out", file=sys.stderr)
+
+
+def cmd_access(client, args):
+    scopes = client.request("GET", "access/scopes")
+    roles = client.request("GET", "access/roles")
+    if args.output == "json":
+        output(args, {"scopes": scopes, "roles": roles})
+        return
+    print_table([{"scope": s["name"], "constituencies": "yes" if s["constituencyScoped"] else "national only",
+                  "resources": "; ".join(f"{r} {','.join(ops)}" for r, ops in s["resources"].items())}
+                 for s in scopes], ["scope", "constituencies", "resources"])
+    print()
+    print_table([{"id": r["id"], "role": r["name"], "permissions": ", ".join(r["permissions"])} for r in roles],
+                ["id", "role", "permissions"])
+
+
+def role_names(client):
+    return {r["id"]: r["name"] for r in client.request("GET", "access/roles")}
+
+
+def normalise_roles(value, names):
+    """A context's role value, an id, name or list of them, as a set of names."""
+    values = value if isinstance(value, list) else [] if value is None else [value]
+    return {names.get(v, str(v)) if isinstance(v, int) else str(v).upper() for v in values}
+
+
+def cmd_grant(client, args, revoke=False):
+    names = role_names(client)
+    role = args.role.upper()
+    if role not in names.values():
+        raise ApiError(f"Unknown role {args.role}, one of: {', '.join(names.values())}")
+    user = client.request("GET", f"users/{args.user}")
+    scopes = (user.get("context") or {}).get("scopes") or {}
+    if isinstance(scopes, list):
+        scopes = {k: v for item in scopes for k, v in item.items()}
+    scope = scopes.get(args.scope) or {}
+    if args.constituency is None:
+        roles = normalise_roles(scope.get("national"), names)
+        roles = roles - {role} if revoke else roles | {role}
+        scope = {k: v for k, v in scope.items() if k != "national"}
+        if roles:
+            scope["national"] = sorted(roles)
+    else:
+        entries, found = [], False
+        for entry in scope.get("constituencies") or []:
+            roles = normalise_roles(entry.get("role"), names)
+            if entry.get("id") == args.constituency:
+                found = True
+                roles = roles - {role} if revoke else roles | {role}
+            if roles:
+                entries.append({"id": entry.get("id"), "role": sorted(roles)})
+        if not found and not revoke:
+            entries.append({"id": args.constituency, "role": [role]})
+        scope = {k: v for k, v in scope.items() if k != "constituencies"}
+        if entries:
+            scope["constituencies"] = entries
+    if scope:
+        scopes[args.scope] = scope
+    else:
+        scopes.pop(args.scope, None)
+    updated = client.request("PUT", f"users/{args.user}/context", body={"scopes": scopes} if scopes else {})
+    output(args, updated["context"] if args.output == "json" else
+           {"user": updated["username"], "context": updated["context"]})
+
+
 def cmd_delete(client, args):
     client.request("DELETE", f"{args.resource}/{urllib.parse.quote(args.id)}")
     print(f"Deleted {args.resource} {args.id}", file=sys.stderr)
@@ -228,12 +367,14 @@ def build_parser():
         prog="voters-cli",
         description="Query and update the voter register using the voters API.",
         epilog="Examples:\n"
+               "  voters-cli login admin\n"
                "  voters-cli list constituencies -f q=bristol\n"
                "  voters-cli list voters -f constituencyId=12 --sort registrationDate,desc\n"
                "  voters-cli get citizens 42\n"
                "  voters-cli create citizens --set firstName=Ada --set surname=Lovelace --set gender=F --set statusCode=B\n"
                "  voters-cli update voters 7 --set openRegister=true\n"
-               "  voters-cli delete marriages 3",
+               "  voters-cli delete marriages 3\n"
+               "  voters-cli grant 548 voters UPDATE --constituency 218",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("--url", default=os.environ.get("VOTERS_API_URL", "http://localhost:8080"),
@@ -241,8 +382,33 @@ def build_parser():
     parser.add_argument("--ca-cert", default=os.environ.get("VOTERS_API_CA_CERT"),
                         help="CA certificate for an https URL, e.g. the cluster repository's resources/CA.cer, default VOTERS_API_CA_CERT")
     parser.add_argument("--insecure", action="store_true", help="don't verify the https certificate")
+    parser.add_argument("--token", default=os.environ.get("VOTERS_API_TOKEN"),
+                        help="the API token, default VOTERS_API_TOKEN or the token saved by login")
     parser.add_argument("-o", "--output", choices=["table", "json"], default="table", help="output format, default table")
     sub = parser.add_subparsers(dest="command", required=True, metavar="command")
+
+    p = sub.add_parser("login", help="sign in and save the API's token")
+    p.add_argument("username", nargs="?", help="your username, a citizen's id for citizens, prompted for if not given")
+    p.add_argument("--password-stdin", action="store_true", help="read the password from stdin, e.g. in scripts")
+    p.add_argument("--expires-in-hours", type=int, help="how long the token is valid for, up to the API's maximum")
+    p.set_defaults(func=cmd_login)
+
+    p = sub.add_parser("logout", help="forget the saved token")
+    p.add_argument("--everywhere", action="store_true", help="also revoke all your tokens, signing you out everywhere")
+    p.set_defaults(func=cmd_logout)
+
+    sub.add_parser("whoami", help="show who you are signed in as and what you can do").set_defaults(func=cmd_whoami)
+    sub.add_parser("passwd", help="change your password").set_defaults(func=cmd_passwd)
+    sub.add_parser("access", help="list the scopes and roles users can be given").set_defaults(func=cmd_access)
+
+    for name, revoke in (("grant", False), ("revoke", True)):
+        p = sub.add_parser(name, help=f"{name} a user a role in a scope, nationally or in a constituency"
+                           if not revoke else "revoke a user's role in a scope, nationally or in a constituency")
+        p.add_argument("user", help="the user's id, see voters-cli list users")
+        p.add_argument("scope", help="the scope, see voters-cli access")
+        p.add_argument("role", help="the role, e.g. READ or ADMIN, see voters-cli access")
+        p.add_argument("--constituency", type=int, help="the constituency's id, the national role if not given")
+        p.set_defaults(func=lambda c, a, revoke=revoke: cmd_grant(c, a, revoke))
 
     sub.add_parser("resources", help="list the resources and their filters").set_defaults(func=cmd_resources)
     sub.add_parser("stats", help="show the number of records").set_defaults(func=cmd_stats)
@@ -282,7 +448,7 @@ def build_parser():
 
 def main(argv=None):
     args = build_parser().parse_args(argv)
-    client = Client(args.url, args.ca_cert, args.insecure)
+    client = Client(args.url, args.ca_cert, args.insecure, args.token)
     try:
         args.func(client, args)
     except ApiError as e:

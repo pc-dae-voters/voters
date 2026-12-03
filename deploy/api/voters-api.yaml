@@ -58,6 +58,21 @@ spec:
                 secretKeyRef:
                   name: voters-db
                   key: PGPASSWORD
+            # The admin user's password when it's first added, if the voters-db secret has ADMIN_PASSWORD, otherwise a
+            # random password is logged, see voters-api/README.md. The tokens' signing key is in the auth_keys table
+            # unless the secret has JWT_SECRET
+            - name: VOTERS_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: voters-db
+                  key: ADMIN_PASSWORD
+                  optional: true
+            - name: VOTERS_JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: voters-db
+                  key: JWT_SECRET
+                  optional: true
           ports:
             - name: http
               containerPort: 8080

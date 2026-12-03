@@ -59,7 +59,20 @@ flux reconcile kustomization app-voters -n voters
 Add `voters.kubernetes.local.internal` to `/etc/hosts`, see the cluster repository's README, then open `https://voters.kubernetes.local.internal`, or use the CLI:
 
 ```bash
+./voters-cli/voters-cli.py --url https://voters.kubernetes.local.internal --ca-cert <cluster repository>/resources/CA.cer login admin
 ./voters-cli/voters-cli.py --url https://voters.kubernetes.local.internal --ca-cert <cluster repository>/resources/CA.cer stats
+```
+
+Sign in as `admin` with the `voters-db` secret's `ADMIN_PASSWORD`, if it has one, otherwise with the random password the API logs when it first starts, `kubectl logs -n voters deploy/voters-api | grep 'administrator user'`, or as a citizen, with their citizen id and `password-<citizen id>`.
+
+A database initialised before access control was added doesn't have its tables, add them, and the citizens' users, without reloading the data:
+
+```bash
+for f in roles scopes users auth-keys; do
+  kubectl exec -i -n voters voters-db-0 -- psql -U voters -d voters -v ON_ERROR_STOP=1 < db/${f}.sql
+done
+kubectl exec -n voters voters-db-0 -- psql -U voters -d voters -c 'SELECT * FROM sync_citizen_users()'
+kubectl rollout restart -n voters deploy/voters-api
 ```
 
 Query the database using `psql` in the database pod:

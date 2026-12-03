@@ -2,12 +2,18 @@ package dae.pc.voters.service;
 
 import dae.pc.voters.dto.PostcodeDto;
 import dae.pc.voters.entity.ConPostcode;
+import dae.pc.voters.entity.Constituency;
 import dae.pc.voters.repository.ConPostcodeRepository;
 import dae.pc.voters.repository.ConstituencyRepository;
+import dae.pc.voters.security.ResourcePolicy;
+import jakarta.persistence.criteria.Root;
+import jakarta.persistence.criteria.Subquery;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
+
+import java.util.Set;
 
 /**
  * Service for the con-postcodes table, which maps postcodes to constituency codes. The postcode is the id, it is
@@ -21,7 +27,7 @@ public class PostcodeService extends CrudService<ConPostcode, PostcodeDto, Strin
 
     @Autowired
     public PostcodeService(ConPostcodeRepository repository, ConstituencyRepository constituencyRepository) {
-        super(repository, "Postcode");
+        super(repository, "Postcode", "postcodes");
         this.constituencyRepository = constituencyRepository;
     }
 
@@ -68,5 +74,29 @@ public class PostcodeService extends CrudService<ConPostcode, PostcodeDto, Strin
                         Filters.startsWith(cb, root.get("postcode"), Filters.normalisePostcode(q)))
                 .equal(filters.get("conCode"), root -> root.get("conCode"))
                 .build();
+    }
+
+    @Override
+    public boolean exists(String postcode, Specification<ConPostcode> spec) {
+        return super.exists(Filters.normalisePostcode(postcode), spec);
+    }
+
+    @Override
+    public String idOf(PostcodeDto dto) {
+        return dto.postcode();
+    }
+
+    /**
+     * A postcode is in its constituency.
+     */
+    @Override
+    public ResourcePolicy<ConPostcode> accessPolicy() {
+        return constituencies -> (root, query, cb) -> {
+            Subquery<String> codes = query.subquery(String.class);
+            Root<Constituency> c = codes.from(Constituency.class);
+            codes.select(c.get("code")).where(cb.isNotNull(c.get("code")),
+                    constituencies == null ? cb.conjunction() : c.get("id").in(constituencies));
+            return cb.and(cb.isNotNull(root.get("conCode")), root.get("conCode").in(codes));
+        };
     }
 }

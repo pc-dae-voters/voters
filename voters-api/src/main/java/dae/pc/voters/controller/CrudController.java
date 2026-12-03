@@ -13,6 +13,8 @@ import java.util.Map;
 
 /**
  * REST operations for a resource:
+ * The user must be signed in, the records and operations are limited to those they have access to, see
+ * security.AccessControlAspect.
  * <ul>
  *   <li>GET /api/&lt;resource&gt;?page=0&amp;size=20&amp;sort=name,asc&amp;&lt;filter&gt;=&lt;value&gt; - a page of records,
  *   the filters are described on each resource's service</li>
@@ -34,7 +36,8 @@ public abstract class CrudController<D, ID> {
     @GetMapping
     public Page<D> list(@Parameter(hidden = true) @RequestParam Map<String, String> params,
                         @PageableDefault(size = 20) Pageable pageable) {
-        return service.list(params, pageable);
+        // AccessControlAspect supplies the user's access restriction
+        return service.list(params, pageable, null);
     }
 
     @GetMapping("/{id}")

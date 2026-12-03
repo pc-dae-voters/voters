@@ -1,12 +1,18 @@
 package dae.pc.voters.service;
 
 import dae.pc.voters.dto.PlaceDto;
+import dae.pc.voters.entity.Address;
 import dae.pc.voters.entity.Place;
 import dae.pc.voters.repository.CountryRepository;
 import dae.pc.voters.repository.PlaceRepository;
+import dae.pc.voters.security.ResourcePolicy;
+import jakarta.persistence.criteria.Root;
+import jakarta.persistence.criteria.Subquery;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
+
+import java.util.Set;
 
 /**
  * Service for places. List filters: q, part of the name, and countryId.
@@ -18,7 +24,7 @@ public class PlaceService extends CrudService<Place, PlaceDto, Integer> {
 
     @Autowired
     public PlaceService(PlaceRepository repository, CountryRepository countryRepository) {
-        super(repository, "Place");
+        super(repository, "Place", "places");
         this.countryRepository = countryRepository;
     }
 
@@ -46,5 +52,19 @@ public class PlaceService extends CrudService<Place, PlaceDto, Integer> {
                 .add(filters.get("q"), q -> (root, query, cb) -> Filters.contains(cb, root.get("name"), q))
                 .equal(filters.getInt("countryId"), root -> root.get("country").get("id"))
                 .build();
+    }
+
+    /**
+     * A place is in the constituencies of its addresses.
+     */
+    @Override
+    public ResourcePolicy<Place> accessPolicy() {
+        return constituencies -> (root, query, cb) -> {
+            Subquery<Integer> places = query.subquery(Integer.class);
+            Root<Address> a = places.from(Address.class);
+            places.select(a.get("place").get("id"))
+                    .where(cb.isNotNull(a.get("place")), Domicile.addressIn(a, constituencies, places, cb));
+            return root.get("id").in(places);
+        };
     }
 }

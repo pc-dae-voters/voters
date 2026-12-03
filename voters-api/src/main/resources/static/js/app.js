@@ -4,6 +4,9 @@
 //   #/<resource>?<filters>    list, e.g. #/voters?constituencyId=12&page=2
 //   #/<resource>/new?<values> create form, the values prefill it, e.g. #/voters/new?citizenId=5
 //   #/<resource>/<id>         record, with its related records, edit and delete
+//   #/account                 the signed in user, their access and password
+// The API needs a token, from signing in, kept in localStorage. Only the sections and actions the user has access to
+// are shown, from /api/auth/me's permissions, the API checks them too.
 'use strict';
 
 const API = 'api';
@@ -237,6 +240,23 @@ const RESOURCES = {
     fields: [field('name', 'Name', { required: true })],
     related: r => [{ title: 'Citizens', resource: 'citizens', params: { surname: r.name } }],
   },
+  users: {
+    title: 'Users', singular: 'User', group: 'Administration',
+    label: r => r.citizenName ? `${r.citizenName} (${r.username})` : r.username,
+    columns: [
+      col('id', 'ID', { sort: 'id', num: true }),
+      col('username', 'Username', { sort: 'username', link: link('users', 'id') }),
+      col('citizenName', 'Citizen', { link: link('citizens', 'citizenId') }),
+      col('context', 'Roles', { json: true }),
+    ],
+    filters: [field('q', 'Username'), field('citizenId', 'Citizen ID', { type: 'number' })],
+    fields: [
+      field('username', 'Username', { hint: 'Defaults to the citizen\'s ID' }),
+      field('citizenId', 'Citizen', { type: 'ref', ref: 'citizens' }),
+      field('password', 'Password', { type: 'password', hint: 'At least 8 characters, leave empty to keep the password' }),
+      field('context', 'Roles', { type: 'json', wide: true, hint: 'e.g. {"scopes": {"voters": {"national": "READ", "constituencies": [{"id": 218, "role": "ADMIN"}]}}}' }),
+    ],
+  },
   'citizen-statuses': {
     title: 'Citizen statuses', singular: 'Citizen status', group: 'Reference data',
     label: r => r.description || r.code,
@@ -249,6 +269,20 @@ const RESOURCES = {
 
 const PAGING = ['page', 'size', 'sort'];
 const main = document.getElementById('main');
+const TOKEN_KEY = 'voters-token';
+
+// The signed in user, from /api/auth/me
+let me = null;
+
+const storage = {
+  get: () => { try { return localStorage.getItem(TOKEN_KEY); } catch { return null; } },
+  set: token => { try { localStorage.setItem(TOKEN_KEY, token); } catch { /* the token only lasts until reload */ } },
+  clear: () => { try { localStorage.removeItem(TOKEN_KEY); } catch { /* nothing stored */ } },
+};
+let token = storage.get();
+
+// Whether the user can perform the operation on some of the resource's records
+const can = (resource, op = 'READ') => Boolean(me?.permissions?.[resource]?.includes(op));
 
 // --- Utilities
 
@@ -262,15 +296,33 @@ function qs(params) {
   return entries.length ? '?' + new URLSearchParams(entries).toString() : '';
 }
 
+class SignedOut extends Error {}
+
 async function api(path, options = {}) {
   const res = await fetch(`${API}/${path}`, {
     ...options,
-    headers: { Accept: 'application/json', ...(options.body ? { 'Content-Type': 'application/json' } : {}) },
+    headers: {
+      Accept: 'application/json',
+      ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
   });
   if (res.status === 204) return null;
   const body = await res.json().catch(() => null);
+  if (res.status === 401 && path !== 'auth/login') {
+    signedOut(body?.detail);
+    throw new SignedOut(body?.detail || 'Sign in again');
+  }
   if (!res.ok) throw new Error(body?.detail || body?.message || `${res.status} ${res.statusText}`);
   return body;
+}
+
+function signedOut(message) {
+  token = null;
+  me = null;
+  storage.clear();
+  Object.keys(optionCache).forEach(k => delete optionCache[k]);
+  loginView(message);
 }
 
 const optionCache = {};
@@ -305,9 +357,18 @@ function cell(c, r) {
 
 // --- Navigation
 
+function renderUser() {
+  const el = document.getElementById('user');
+  el.innerHTML = me ? `<a href="#/account" title="Your account">${esc(me.name)}</a><button type="button" id="sign-out">Sign out</button>` : '';
+  document.getElementById('sign-out')?.addEventListener('click', () => {
+    signedOut();
+    toast('Signed out');
+  });
+}
+
 function renderNav(active) {
   const groups = {};
-  for (const [key, def] of Object.entries(RESOURCES)) (groups[def.group] ||= []).push([key, def]);
+  for (const [key, def] of Object.entries(RESOURCES)) if (can(key)) (groups[def.group] ||= []).push([key, def]);
   document.getElementById('nav').innerHTML =
     `<a href="#/" class="${active ? '' : 'active'}">Dashboard</a>` +
     Object.entries(groups).map(([group, items]) => `<h2>${esc(group)}</h2>` +
@@ -324,11 +385,11 @@ document.querySelector('.nav-toggle').addEventListener('click', e => {
 
 async function dashboard() {
   renderNav(null);
-  main.innerHTML = `<div class="page-head"><div><h1>Dashboard</h1><div class="muted">Synthetic UK voter register</div></div></div>
+  main.innerHTML = `<div class="page-head"><div><h1>Dashboard</h1><div class="muted">Synthetic UK voter register · the records you have access to</div></div></div>
     <div class="quick">
-      <form class="card filters" data-go="citizens" data-param="q"><label>Find a citizen<input name="v" placeholder="e.g. Jane Smith"></label><button class="primary">Search</button></form>
-      <form class="card filters" data-go="voters" data-param="postcode"><label>Voters by postcode<input name="v" placeholder="e.g. SW1A 1AA"></label><button class="primary">Search</button></form>
-      <form class="card filters" data-go="constituencies" data-param="q"><label>Find a constituency<input name="v" placeholder="e.g. Bristol"></label><button class="primary">Search</button></form>
+      ${can('citizens') ? '<form class="card filters" data-go="citizens" data-param="q"><label>Find a citizen<input name="v" placeholder="e.g. Jane Smith"></label><button class="primary">Search</button></form>' : ''}
+      ${can('voters') ? '<form class="card filters" data-go="voters" data-param="postcode"><label>Voters by postcode<input name="v" placeholder="e.g. SW1A 1AA"></label><button class="primary">Search</button></form>' : ''}
+      ${can('constituencies') ? '<form class="card filters" data-go="constituencies" data-param="q"><label>Find a constituency<input name="v" placeholder="e.g. Bristol"></label><button class="primary">Search</button></form>' : ''}
     </div>
     <div id="stats"><p class="muted">Loading statistics…</p></div>`;
   main.querySelectorAll('form[data-go]').forEach(form => form.addEventListener('submit', e => {
@@ -338,16 +399,17 @@ async function dashboard() {
   try {
     const s = await api('statistics');
     const stat = (value, label, to) => `<a class="stat" href="${to}"><div class="value">${fmtNum(value)}</div><div class="label">${esc(label)}</div></a>`;
+    const breakdown = [
+      can('voters') && stat(s.votersOnOpenRegister, 'Voters on the open register', '#/voters?openRegister=true'),
+      can('citizens') && stat(s.citizensAlive, 'Citizens alive', '#/citizens?alive=true'),
+      can('citizens') && stat(s.citizensMale, 'Male citizens', '#/citizens?gender=M'),
+      can('citizens') && stat(s.citizensFemale, 'Female citizens', '#/citizens?gender=F'),
+    ].filter(Boolean);
     document.getElementById('stats').innerHTML =
       `<div class="stats">${Object.entries(s.counts).map(([k, v]) => stat(v, RESOURCES[k]?.title || k, `#/${k}`)).join('')}</div>
-       <h2>Breakdown</h2>
-       <div class="stats">
-         ${stat(s.votersOnOpenRegister, 'Voters on the open register', '#/voters?openRegister=true')}
-         ${stat(s.citizensAlive, 'Citizens alive', '#/citizens?alive=true')}
-         ${stat(s.citizensMale, 'Male citizens', '#/citizens?gender=M')}
-         ${stat(s.citizensFemale, 'Female citizens', '#/citizens?gender=F')}
-       </div>`;
+       ${breakdown.length ? `<h2>Breakdown</h2><div class="stats">${breakdown.join('')}</div>` : ''}`;
   } catch (e) {
+    if (e instanceof SignedOut) return;
     document.getElementById('stats').innerHTML = `<div class="error">${esc(e.message)}</div>`;
   }
 }
@@ -361,6 +423,7 @@ async function renderTable(container, resource, params, navigate) {
   try {
     page = await api(resource + qs(params));
   } catch (e) {
+    if (e instanceof SignedOut) return;
     container.innerHTML = `<div class="error">${esc(e.message)}</div>`;
     return;
   }
@@ -412,7 +475,7 @@ async function list(resource, params) {
   const extra = Object.entries(filterParams).filter(([k]) => !known.has(k));
   main.innerHTML = `<div class="page-head"><div><h1>${esc(def.title)}</h1>
       ${extra.length ? `<div class="muted">Filtered by ${extra.map(([k, v]) => `${esc(k)} = ${esc(v)}`).join(', ')} · <a href="#/${resource}">clear</a></div>` : ''}</div>
-      <a class="button primary" href="${href(resource, 'new', Object.fromEntries(extra))}">New ${esc(def.singular.toLowerCase())}</a></div>
+      ${can(resource, 'CREATE') ? `<a class="button primary" href="${href(resource, 'new', Object.fromEntries(extra))}">New ${esc(def.singular.toLowerCase())}</a>` : ''}</div>
     ${def.filters.length ? `<form class="card filters" id="filters">${(await Promise.all(def.filters.map(async f =>
       `<label>${esc(f.label)}${await filterInput(f, params[f.name])}</label>`))).join('')}
       <button class="primary">Filter</button><a class="button" href="#/${resource}">Reset</a></form>` : ''}
@@ -437,6 +500,7 @@ async function detail(resource, id) {
   try {
     r = await api(`${resource}/${encodeURIComponent(id)}`);
   } catch (e) {
+    if (e instanceof SignedOut) return;
     main.innerHTML = `<div class="error">${esc(e.message)}</div><p><a href="#/${resource}">Back to ${esc(def.title.toLowerCase())}</a></p>`;
     return;
   }
@@ -449,17 +513,21 @@ async function detail(resource, id) {
     const value = c.json && r[c.name] ? `<pre class="json">${esc(JSON.stringify(r[c.name], null, 2))}</pre>` : cell(c, r);
     rows.push(`<dt>${esc(c.label)}</dt><dd>${value}</dd>`);
   }
-  const related = def.related ? def.related(r) : [];
+  const related = (def.related ? def.related(r) : []).filter(rel => can(rel.resource));
+  const editRoles = resource === 'users' && !can('users', 'UPDATE') && (can('users', 'GRANT') || can('users', 'REVOKE'));
   main.innerHTML = `<div class="page-head"><div><div class="crumbs"><a href="#/${resource}">${esc(def.title)}</a></div>
       <h1>${esc(def.label(r))}</h1></div>
-      <div class="actions"><button type="button" id="edit">Edit</button><button type="button" class="danger" id="delete">Delete</button></div></div>
+      <div class="actions">${can(resource, 'UPDATE') ? '<button type="button" id="edit">Edit</button>' : ''}
+        ${editRoles ? '<button type="button" id="edit-roles">Edit roles</button>' : ''}
+        ${can(resource, 'DELETE') ? '<button type="button" class="danger" id="delete">Delete</button>' : ''}</div></div>
     <section class="card" id="record"><dl class="fields">${rows.join('')}</dl></section>
     ${related.map((rel, i) => `<section class="card"><div class="related-head"><h2>${esc(rel.title)}</h2>
-      ${rel.add ? `<a class="button" href="${href(rel.resource, 'new', rel.add)}">Add</a>` : ''}</div><div id="related-${i}"></div></section>`).join('')}`;
+      ${rel.add && can(rel.resource, 'CREATE') ? `<a class="button" href="${href(rel.resource, 'new', rel.add)}">Add</a>` : ''}</div><div id="related-${i}"></div></section>`).join('')}`;
 
-  document.getElementById('edit').addEventListener('click', () => editForm(resource, r));
+  document.getElementById('edit')?.addEventListener('click', () => editForm(resource, r));
+  document.getElementById('edit-roles')?.addEventListener('click', () => rolesForm(r));
   const del = document.getElementById('delete');
-  del.addEventListener('click', async () => {
+  del?.addEventListener('click', async () => {
     if (!del.classList.contains('confirm')) {
       del.classList.add('confirm');
       del.textContent = 'Confirm delete';
@@ -490,6 +558,7 @@ async function formInput(f, value, editing) {
       `<option value="${esc(v)}" ${String(value ?? '') === String(v) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
   }
   if (f.type === 'json') return `<textarea ${attrs} rows="5">${esc(value ? JSON.stringify(value, null, 2) : '')}</textarea>`;
+  if (f.type === 'password') return `<input type="password" autocomplete="new-password" ${attrs}>`;
   const type = { date: 'date', number: 'number', ref: 'number' }[f.type] || 'text';
   return `<input type="${type}" ${type === 'number' ? 'step="any"' : ''} ${attrs} value="${esc(value ?? '')}">`;
 }
@@ -567,15 +636,133 @@ async function editForm(resource, record, prefill = {}) {
   form.elements[0]?.focus();
 }
 
+// Changes a user's roles, for users with the GRANT or REVOKE role but not UPDATE, see PUT /api/users/{id}/context
+async function rolesForm(user) {
+  renderNav('users');
+  const [scopes, roles] = await Promise.all([api('access/scopes'), api('access/roles')]).catch(() => [[], []]);
+  main.innerHTML = `<div class="page-head"><div><div class="crumbs"><a href="#/users">Users</a></div><h1>Roles of ${esc(RESOURCES.users.label(user))}</h1></div></div>
+    <form class="card" id="roles-form"><div class="form-grid"><label class="wide" for="f-context">Roles
+      <textarea id="f-context" name="context" rows="10">${esc(JSON.stringify(user.context || {}, null, 2))}</textarea>
+      <span class="hint">Scopes: ${scopes.map(s => `${esc(s.name)}${s.constituencyScoped ? '' : ' (national only)'}`).join(', ')}. Roles: ${roles.map(r => esc(r.name)).join(', ')}.</span></label></div>
+      <div id="form-error"></div>
+      <div class="actions"><button class="primary">Save</button><a class="button" href="${href('users', user.id)}">Cancel</a></div></form>`;
+  const form = document.getElementById('roles-form');
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    const error = document.getElementById('form-error');
+    let context;
+    try {
+      context = form.context.value.trim() ? JSON.parse(form.context.value) : {};
+    } catch {
+      error.innerHTML = '<div class="error">Roles must be valid JSON</div>';
+      return;
+    }
+    try {
+      await api(`users/${user.id}/context`, { method: 'PUT', body: JSON.stringify(context) });
+      toast('Roles saved');
+      location.hash = href('users', user.id);
+    } catch (err) {
+      error.innerHTML = `<div class="error" style="margin-bottom:12px">${esc(err.message)}</div>`;
+    }
+  });
+}
+
+async function account() {
+  renderNav(null);
+  const rows = Object.entries(me.permissions).map(([resource, ops]) =>
+    `<tr><td>${RESOURCES[resource] ? `<a href="#/${resource}">${esc(RESOURCES[resource].title)}</a>` : esc(resource)}</td><td>${ops.map(esc).join(', ')}</td></tr>`).join('');
+  main.innerHTML = `<div class="page-head"><div><h1>${esc(me.name)}</h1><div class="muted">Signed in as ${esc(me.username)}${me.citizenId ? ` · <a href="${href('citizens', me.citizenId)}">your citizen record</a>` : ''}</div></div></div>
+    <section class="card"><h2>Your access</h2>
+      <div class="table-wrap"><table><thead><tr><th scope="col">Records</th><th scope="col">You can</th></tr></thead><tbody>${rows}</tbody></table></div>
+      ${Object.keys(me.context?.scopes || {}).length ? `<h2 style="margin-top:16px">Your roles</h2><pre class="json">${esc(JSON.stringify(me.context, null, 2))}</pre>` : ''}</section>
+    <form class="card" id="password-form"><h2>Change your password</h2><div class="form-grid">
+      <label for="current">Current password<input type="password" id="current" name="current" autocomplete="current-password" required></label>
+      <label for="new">New password<input type="password" id="new" name="new" autocomplete="new-password" minlength="8" required><span class="hint">At least 8 characters</span></label>
+      <label for="again">New password again<input type="password" id="again" name="again" autocomplete="new-password" required></label></div>
+      <div id="password-error"></div>
+      <div class="actions"><button class="primary">Change password</button></div></form>
+    <section class="card"><h2>Sign out everywhere</h2><p class="muted">Signs you out on every device and of the command line client.</p>
+      <button type="button" class="danger" id="logout-all">Sign out everywhere</button></section>`;
+  const form = document.getElementById('password-form');
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    const error = document.getElementById('password-error');
+    error.innerHTML = '';
+    if (!form.reportValidity()) return;
+    if (form.new.value !== form.again.value) {
+      error.innerHTML = '<div class="error" style="margin-bottom:12px">The new passwords don\'t match</div>';
+      return;
+    }
+    try {
+      const result = await api('auth/password', { method: 'POST', body: JSON.stringify({ currentPassword: form.current.value, newPassword: form.new.value }) });
+      token = result.token;
+      storage.set(token);
+      form.reset();
+      toast('Password changed, your other sessions are signed out');
+    } catch (err) {
+      error.innerHTML = `<div class="error" style="margin-bottom:12px">${esc(err.message)}</div>`;
+    }
+  });
+  document.getElementById('logout-all').addEventListener('click', async () => {
+    try {
+      await api('auth/logout', { method: 'POST' });
+    } catch { /* signed out anyway */ }
+    signedOut('You have been signed out everywhere');
+  });
+}
+
+function loginView(message) {
+  document.title = 'Sign in · Voter Register';
+  renderUser();
+  document.getElementById('nav').innerHTML = '';
+  main.innerHTML = `<form class="card login" id="login-form">
+      <h1>Sign in</h1>
+      <p class="muted">Citizens sign in with their citizen ID.</p>
+      ${message ? `<div class="error" style="margin-bottom:12px">${esc(message)}</div>` : ''}
+      <label for="username">Username<input id="username" name="username" autocomplete="username" required></label>
+      <label for="password">Password<input type="password" id="password" name="password" autocomplete="current-password" required></label>
+      <div id="login-error"></div>
+      <button class="primary">Sign in</button></form>`;
+  const form = document.getElementById('login-form');
+  form.username.focus();
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    const error = document.getElementById('login-error');
+    error.innerHTML = '';
+    if (!form.reportValidity()) return;
+    const button = form.querySelector('button');
+    button.disabled = true;
+    try {
+      const result = await api('auth/login', { method: 'POST', body: JSON.stringify({ username: form.username.value.trim(), password: form.password.value }) });
+      token = result.token;
+      storage.set(token);
+      me = result.user;
+      renderUser();
+      route();
+    } catch (err) {
+      error.innerHTML = `<div class="error" style="margin-bottom:12px">${esc(err.message)}</div>`;
+      button.disabled = false;
+    }
+  });
+}
+
 // --- Router
 
 function route() {
+  if (!me) return loginView();
   const [path, query = ''] = location.hash.replace(/^#\/?/, '').split('?');
   const params = Object.fromEntries(new URLSearchParams(query));
   const [resource, id] = path.split('/').map(decodeURIComponent);
   document.getElementById('nav').classList.remove('open');
   window.scrollTo(0, 0);
-  if (!resource) return dashboard();
+  if (!resource) {
+    document.title = 'Voter Register';
+    return dashboard();
+  }
+  if (resource === 'account') {
+    document.title = 'Account · Voter Register';
+    return account();
+  }
   if (!RESOURCES[resource]) {
     main.innerHTML = '<div class="error">Page not found</div>';
     return;
@@ -586,5 +773,20 @@ function route() {
   return list(resource, params);
 }
 
+// Signs in with the saved token, if there is one
+async function start() {
+  if (token) {
+    try {
+      me = await api('auth/me');
+    } catch (e) {
+      if (e instanceof SignedOut) return;
+      main.innerHTML = `<div class="error">${esc(e.message)}</div>`;
+      return;
+    }
+  }
+  renderUser();
+  route();
+}
+
 window.addEventListener('hashchange', route);
-route();
+start();

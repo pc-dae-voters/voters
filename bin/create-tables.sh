@@ -21,6 +21,10 @@ declare -A TABLE_DEPENDENCIES=(
     ["births"]="citizen first-names surnames places"
     ["citizen-changes"]="citizen"
     ["marriages"]="citizen"
+    ["roles"]=""
+    ["scopes"]="roles"
+    ["users"]="citizen"
+    ["auth-keys"]=""
 )
 
 function usage() {
@@ -31,6 +35,8 @@ function usage() {
     echo "  --debug    Enable debug mode (set -x)" >&2
     echo "  --delete   Delete existing tables before creating new ones" >&2
     echo "  --tables   Comma-separated list of tables to create/update" >&2
+    echo "  --no-dependencies  Only create the --tables, not the tables they depend on, whose SQL drops and" >&2
+    echo "             recreates them, e.g. to add the users tables to a loaded database" >&2
     echo "             Available tables: ${!TABLE_DEPENDENCIES[*]}" >&2
 }
 
@@ -68,6 +74,7 @@ function delete_table() {
 DELETE_TABLES=false
 SELECTED_TABLES=""
 DEBUG=false
+WITH_DEPENDENCIES=true
 
 while [[ $# -gt 0 ]]; do
     case $1 in
@@ -81,6 +88,10 @@ while [[ $# -gt 0 ]]; do
             ;;
         --delete)
             DELETE_TABLES=true
+            shift
+            ;;
+        --no-dependencies)
+            WITH_DEPENDENCIES=false
             shift
             ;;
         --tables)
@@ -147,6 +158,10 @@ if [[ -n "$SELECTED_TABLES" ]]; then
     # Get all required tables including dependencies
     SQL_FILES=()
     for table in "${REQUESTED_TABLES[@]}"; do
+        if [[ "$WITH_DEPENDENCIES" == "false" ]]; then
+            SQL_FILES+=("${table}.sql")
+            continue
+        fi
         deps=($(get_dependent_tables "$table"))
         for dep in "${deps[@]}"; do
             SQL_FILES+=("${dep}.sql")
@@ -171,6 +186,10 @@ else
         "births.sql"
         "citizen-changes.sql"
         "marriages.sql"
+        "roles.sql"
+        "scopes.sql"
+        "users.sql"
+        "auth-keys.sql"
     )
 fi
 

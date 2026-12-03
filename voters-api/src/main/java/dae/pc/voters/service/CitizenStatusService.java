@@ -14,7 +14,7 @@ public class CitizenStatusService extends CrudService<CitizenStatus, CitizenStat
 
     @Autowired
     public CitizenStatusService(CitizenStatusRepository repository) {
-        super(repository, "Citizen status");
+        super(repository, "Citizen status", "citizen-statuses");
     }
 
     @Override

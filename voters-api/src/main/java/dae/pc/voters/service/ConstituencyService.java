@@ -3,12 +3,14 @@ package dae.pc.voters.service;
 import dae.pc.voters.dto.ConstituencyDto;
 import dae.pc.voters.entity.Constituency;
 import dae.pc.voters.repository.ConstituencyRepository;
+import dae.pc.voters.security.ResourcePolicy;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Set;
 
 /**
  * Service for constituencies. List filters: q, part of the name or code, nation and region.
@@ -20,7 +22,7 @@ public class ConstituencyService extends CrudService<Constituency, ConstituencyD
 
     @Autowired
     public ConstituencyService(ConstituencyRepository repository) {
-        super(repository, "Constituency");
+        super(repository, "Constituency", "constituencies");
         this.constituencyRepository = repository;
     }
 
@@ -64,5 +66,23 @@ public class ConstituencyService extends CrudService<Constituency, ConstituencyD
     @Transactional(readOnly = true)
     public List<String> regions() {
         return constituencyRepository.findRegions();
+    }
+
+    /**
+     * A constituency is in itself.
+     */
+    @Override
+    public ResourcePolicy<Constituency> accessPolicy() {
+        return new ResourcePolicy<>() {
+            @Override
+            public Specification<Constituency> in(Set<Integer> constituencies) {
+                return (root, query, cb) -> constituencies == null ? cb.conjunction() : root.get("id").in(constituencies);
+            }
+
+            @Override
+            public Specification<Constituency> unplaced() {
+                return (root, query, cb) -> cb.disjunction();
+            }
+        };
     }
 }

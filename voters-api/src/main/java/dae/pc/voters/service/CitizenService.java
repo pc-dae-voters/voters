@@ -8,11 +8,16 @@ import dae.pc.voters.repository.BirthRepository;
 import dae.pc.voters.repository.CitizenRepository;
 import dae.pc.voters.repository.CitizenStatusRepository;
 import dae.pc.voters.repository.VoterRepository;
+import dae.pc.voters.security.AccessChecked;
+import dae.pc.voters.security.Operation;
+import dae.pc.voters.security.ResourcePolicy;
+import dae.pc.voters.security.UserSync;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
+import java.util.Set;
 
 /**
  * Service for citizens. List filters: q, words in the name, firstName, surname, gender, statusCode and alive, true or
@@ -25,15 +30,18 @@ public class CitizenService extends CrudService<Citizen, CitizenDto, Integer> {
     private final BirthRepository birthRepository;
     private final VoterRepository voterRepository;
     private final Names names;
+    private final UserSync userSync;
 
     @Autowired
     public CitizenService(CitizenRepository repository, CitizenStatusRepository statusRepository,
-                          BirthRepository birthRepository, VoterRepository voterRepository, Names names) {
-        super(repository, "Citizen");
+                          BirthRepository birthRepository, VoterRepository voterRepository, Names names,
+                          UserSync userSync) {
+        super(repository, "Citizen", "citizens");
         this.statusRepository = statusRepository;
         this.birthRepository = birthRepository;
         this.voterRepository = voterRepository;
         this.names = names;
+        this.userSync = userSync;
     }
 
     @Override
@@ -92,9 +100,38 @@ public class CitizenService extends CrudService<Citizen, CitizenDto, Integer> {
     /**
      * Records the citizen's death.
      */
+    @AccessChecked(resource = "deaths", operation = Operation.UPDATE)
     public CitizenDto markAsDeceased(Integer id, LocalDate date) {
         Citizen citizen = find(id);
         citizen.setDied(date);
-        return toDto(repository.saveAndFlush(citizen));
+        citizen = repository.saveAndFlush(citizen);
+        saved(citizen);
+        return toDto(citizen);
+    }
+
+    /**
+     * A citizen is in their domicile's constituencies, and is their own record.
+     */
+    @Override
+    public ResourcePolicy<Citizen> accessPolicy() {
+        return new ResourcePolicy<>() {
+            @Override
+            public Specification<Citizen> in(Set<Integer> constituencies) {
+                return (root, query, cb) -> Domicile.citizenIn(root.get("id"), constituencies, query, cb);
+            }
+
+            @Override
+            public Specification<Citizen> own(Set<Integer> citizenIds) {
+                return (root, query, cb) -> root.get("id").in(citizenIds);
+            }
+        };
+    }
+
+    /**
+     * A citizen who has died is no longer a user, see db/users.sql.
+     */
+    @Override
+    protected void saved(Citizen citizen) {
+        userSync.sync(citizen.getId());
     }
 }

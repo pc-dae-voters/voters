@@ -20,4 +20,7 @@ public interface ConstituencyRepository extends BaseRepository<Constituency, Int
 
     @Query("SELECT DISTINCT c.region FROM Constituency c WHERE c.region IS NOT NULL ORDER BY c.region")
     List<String> findRegions();
+
+    @Query("SELECT c.id FROM Constituency c")
+    List<Integer> findAllIds();
 }

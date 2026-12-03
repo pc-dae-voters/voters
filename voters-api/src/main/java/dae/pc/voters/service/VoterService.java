@@ -5,12 +5,16 @@ import dae.pc.voters.entity.Voter;
 import dae.pc.voters.repository.AddressRepository;
 import dae.pc.voters.repository.CitizenRepository;
 import dae.pc.voters.repository.VoterRepository;
+import dae.pc.voters.security.AccessChecked;
+import dae.pc.voters.security.Operation;
+import dae.pc.voters.security.ResourcePolicy;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.util.Set;
 
 /**
  * Service for voter registrations. List filters: q, words in the voter's name, citizenId, addressId, postcode, the
@@ -27,7 +31,7 @@ public class VoterService extends CrudService<Voter, VoterDto, Long> {
     @Autowired
     public VoterService(VoterRepository repository, CitizenRepository citizenRepository,
                         AddressRepository addressRepository, AddressService addressService) {
-        super(repository, "Voter");
+        super(repository, "Voter", "voters");
         this.voterRepository = repository;
         this.citizenRepository = citizenRepository;
         this.addressRepository = addressRepository;
@@ -85,14 +89,34 @@ public class VoterService extends CrudService<Voter, VoterDto, Long> {
     }
 
     @Transactional(readOnly = true)
+    @AccessChecked(operation = Operation.READ, byResult = true)
     public VoterDto getByCitizen(Integer citizenId) {
         return voterRepository.findByCitizenId(citizenId).map(this::toDto)
                 .orElseThrow(() -> new NotFoundException("Voter for citizen", citizenId));
     }
 
+    @AccessChecked(operation = Operation.UPDATE)
     public VoterDto setOpenRegister(Long id, boolean openRegister) {
         Voter voter = find(id);
         voter.setOpenRegister(openRegister);
         return toDto(repository.saveAndFlush(voter));
+    }
+
+    /**
+     * A voter registration is in its address's constituency, and is its citizen's own record.
+     */
+    @Override
+    public ResourcePolicy<Voter> accessPolicy() {
+        return new ResourcePolicy<>() {
+            @Override
+            public Specification<Voter> in(Set<Integer> constituencies) {
+                return (root, query, cb) -> Domicile.addressIn(root.get("address"), constituencies, query, cb);
+            }
+
+            @Override
+            public Specification<Voter> own(Set<Integer> citizenIds) {
+                return (root, query, cb) -> root.get("citizen").get("id").in(citizenIds);
+            }
+        };
     }
 }
