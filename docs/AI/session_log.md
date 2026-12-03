@@ -160,3 +160,16 @@ pushed to feature/voters-api-crud-ui-cli.
 bin/build-images.sh, voters-api security/AccessControl.java, AdminBootstrap.java, service/UserService.java,
 AccessControlTest.java, docs/spec/access-control.md, README.md, voters-api/README.md, voters-cli/README.md,
 deploy/kind/README.md, docs/AI/session_log.md; ../data/test-people.json (outside the repository)
+
+## 2026-12-03 - Corrected test people details
+
+**Request:** Paula's maiden name was Ryan, the marriage was on 23 August 1992, and Paul's Gillingham is in Kent.
+
+**Response:** Updated ../data/test-people.json: Paula's birthSurname is Ryan, the marriage is 1992-08-23, and Paul's
+birth place is Gillingham, Kent, a separate place, as the places table's Gillingham is both the Kent and Dorset towns.
+load-test-people.py now corrects existing test people's birth records and marriages to the file's details, and
+records a surname change on marriage as a citizen change, in load-synthetic-people.py's format. Tested on a copy of the
+kind database, a first load and a reload after setting the old values. Pushed to feature/voters-api-crud-ui-cli.
+
+**Files modified:** db/load-test-people.py, docs/spec/access-control.md, docs/AI/session_log.md;
+../data/test-people.json (outside the repository)

@@ -104,6 +104,30 @@ def citizen_id(cursor, person, born):
     return cursor.fetchone()[0], True
 
 
+def record_surname_change(cursor, person, citizen, spouse, married):
+    """Records the person's change of surname on marriage, if their birth surname differs."""
+    if not person.get("birthSurname") or person["birthSurname"].lower() == person["surname"].lower():
+        return
+    details = Json({
+        "change_type": "name_change",
+        "reason": "marriage",
+        "old_values": {"surname_id": surname_id(cursor, person["birthSurname"])},
+        "new_values": {"surname_id": surname_id(cursor, person["surname"])},
+        "marriage_partner_id": spouse,
+        "marriage_date": married,
+    })
+    cursor.execute("""
+        SELECT id FROM citizen_changes
+        WHERE citizen_id = %s AND details->>'reason' = 'marriage' AND (details->>'marriage_partner_id')::int = %s""",
+                   (citizen, spouse))
+    row = cursor.fetchone()
+    if row:
+        cursor.execute("UPDATE citizen_changes SET change_date = %s, details = %s WHERE id = %s", (married, details, row[0]))
+    else:
+        cursor.execute("INSERT INTO citizen_changes (citizen_id, change_date, details) VALUES (%s, %s, %s)",
+                       (citizen, married, details))
+
+
 def all_roles_context(cursor):
     """Every role nationally in every scope, see db/roles.sql and db/scopes.sql."""
     cursor.execute("SELECT name FROM roles ORDER BY id")
@@ -150,16 +174,21 @@ def load(conn, people_file, rounds):
 
         for person in people:
             citizen = citizens[person["key"]]
-            cursor.execute("SELECT 1 FROM births WHERE citizen_id = %s", (citizen,))
-            if not cursor.fetchone():
-                place = place_id(cursor, person["birthPlace"], country) if person.get("birthPlace") else None
+            # The birth record, corrected to the file's details if it's changed
+            place = place_id(cursor, person["birthPlace"], country) if person.get("birthPlace") else None
+            birth = (first_name_id(cursor, person["firstName"], person["gender"]),
+                     surname_id(cursor, person.get("birthSurname", person["surname"])), person["gender"], place,
+                     citizens.get(person.get("father")), citizens.get(person.get("mother")))
+            cursor.execute("SELECT id FROM births WHERE citizen_id = %s ORDER BY id LIMIT 1", (citizen,))
+            row = cursor.fetchone()
+            if row:
                 cursor.execute("""
-                    INSERT INTO births (citizen_id, first_name_id, surname_id, gender, date, place_id, father_id, mother_id)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
-                               (citizen, first_name_id(cursor, person["firstName"], person["gender"]),
-                                surname_id(cursor, person.get("birthSurname", person["surname"])), person["gender"],
-                                borns[person["key"]], place,
-                                citizens.get(person.get("father")), citizens.get(person.get("mother"))))
+                    UPDATE births SET first_name_id = %s, surname_id = %s, gender = %s, place_id = %s, father_id = %s,
+                    mother_id = %s WHERE id = %s""", birth + (row[0],))
+            else:
+                cursor.execute("""
+                    INSERT INTO births (first_name_id, surname_id, gender, place_id, father_id, mother_id, citizen_id, date)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""", birth + (citizen, borns[person["key"]]))
 
             # Registered to vote at their address, from their 18th birthday
             if person.get("address"):
@@ -177,15 +206,23 @@ def load(conn, people_file, rounds):
                 elif voter[1] != address:
                     cursor.execute("UPDATE voters SET address_id = %s WHERE id = %s", (address, voter[0]))
 
+        people_by_key = {p["key"]: p for p in people}
         for marriage in data.get("marriages", []):
             p1, p2 = (citizens[k] for k in marriage["partners"])
             cursor.execute("""
-                SELECT 1 FROM marriages
+                SELECT id FROM marriages
                 WHERE (partner1_id = %s AND partner2_id = %s) OR (partner1_id = %s AND partner2_id = %s)""",
                            (p1, p2, p2, p1))
-            if not cursor.fetchone():
+            row = cursor.fetchone()
+            if row:
+                cursor.execute("UPDATE marriages SET married_date = %s, divorced_date = %s WHERE id = %s",
+                               (marriage["married"], marriage.get("divorced"), row[0]))
+            else:
                 cursor.execute("INSERT INTO marriages (partner1_id, partner2_id, married_date, divorced_date) "
                                "VALUES (%s, %s, %s, %s)", (p1, p2, marriage["married"], marriage.get("divorced")))
+            # A partner who took their spouse's surname, recorded as load-synthetic-people.py does
+            for key, spouse in zip(marriage["partners"], reversed(marriage["partners"])):
+                record_surname_change(cursor, people_by_key[key], citizens[key], citizens[spouse], marriage["married"])
 
         for person in people:
             citizen = citizens[person["key"]]

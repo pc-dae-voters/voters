@@ -145,15 +145,15 @@ Citizens without a birth record aren't added, as their age is unknown. Deleting 
 
 ## Test people
 
-`db/load-test-people.py` adds the known people in the data folder's `test-people.json` to every load, run by `bin/load-data.sh` and `bin/load-users.sh`, with their addresses, birth records, marriage, voter registrations and users. It keeps people who already exist, found by their name and date of birth, so it can be run again, e.g. after editing the file.
+`db/load-test-people.py` adds the known people in the data folder's `test-people.json` to every load, run by `bin/load-data.sh` and `bin/load-users.sh`, with their addresses, birth records, marriage, voter registrations and users. It keeps people who already exist, found by their name and date of birth, and corrects their birth records and marriages to the file's details, so it can be run again, e.g. after editing the file.
 
 | Person | Username | Born | Address | Roles |
 | --- | --- | --- | --- | --- |
-| Paul Carlton | `paul.carlton` | 13 May 1961, Gillingham | 11 Wyndham Road, Salisbury, SP1 3AA | Every role nationally in every scope |
-| Paula Carlton | `paula.carlton` | 17 July 1963, Salisbury | 11 Wyndham Road, Salisbury, SP1 3AA | Citizen |
+| Paul Carlton | `paul.carlton` | 13 May 1961, Gillingham, Kent | 11 Wyndham Road, Salisbury, SP1 3AA | Every role nationally in every scope |
+| Paula Carlton, née Ryan | `paula.carlton` | 17 July 1963, Salisbury | 11 Wyndham Road, Salisbury, SP1 3AA | Citizen |
 | Olivia Carlton, Paul and Paula's daughter | `olivia.carlton` | 11 November 1994, Salisbury | 30 Kempster Close, Abingdon, OX14 3UU | Citizen |
 
-Their password is `password-<citizen id>`, which the loader prints, until they change it. Paul and Paula are married, the file gives the date as 6 June 1992. Their voter registrations are from their 18th birthdays.
+Their password is `password-<citizen id>`, which the loader prints, until they change it. Paul and Paula married on 23 August 1992, when Paula changed her surname from Ryan, recorded as a citizen change, as `load-synthetic-people.py` records them. The places table's Gillingham is both the Kent and Dorset towns, so Paul's birth place is a separate place, Gillingham, Kent. Their voter registrations are from their 18th birthdays.
 
 ## Known limitations
 
