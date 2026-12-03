@@ -56,7 +56,7 @@ Access control:
 | Variable | Default | Description |
 | --- | --- | --- |
 | `VOTERS_ADMIN_USERNAME` | `admin` | The administrator added when the API starts, if it doesn't exist |
-| `VOTERS_ADMIN_PASSWORD` | A random password, logged | The administrator's password, only used when it's added |
+| `VOTERS_ADMIN_PASSWORD` | A random password, logged | The administrator's password. If it's set, it always wins: the API resets the administrator's password to it when it starts, signing it out everywhere, and refuses to change it through the API. If it isn't, the random password can be changed |
 | `VOTERS_JWT_SECRET` | The `auth_keys` table's newest key | The key tokens are signed with, at least 32 bytes, base64 or text |
 | `VOTERS_TOKEN_TTL` | `PT8H` | How long tokens are valid for, an ISO 8601 duration |
 | `VOTERS_MAX_TOKEN_TTL` | `P30D` | The longest a sign in can ask for |
@@ -67,7 +67,7 @@ The database needs the `roles`, `scopes`, `users` and `auth_keys` tables, which 
 DATA_DIR=../data ./bin/load-users.sh
 ```
 
-If `VOTERS_ADMIN_PASSWORD` isn't set, the administrator's password is in the log of the API pod that added it, it's only logged once:
+Set `VOTERS_ADMIN_PASSWORD`. If it isn't set, the administrator's password is in the log of the API pod that added it, it's only logged once:
 
 ```bash
 kubectl logs -n voters deploy/voters-api | grep 'administrator user'
@@ -80,7 +80,7 @@ If that pod has gone, e.g. it was restarted with `kubectl rollout restart`, whic
 ./bin/voters-cli.sh --kind update users "$(./bin/voters-cli.sh --kind -o json list users -f q=admin | jq '.[] | select(.username == "admin") | .id')" --set password='<new password>'
 ```
 
-On a cluster, `VOTERS_ADMIN_PASSWORD` and `VOTERS_JWT_SECRET` are the `voters-db` secret's optional `ADMIN_PASSWORD` and `JWT_SECRET`, see `deploy/api/voters-api.yaml`.
+On a cluster, `VOTERS_ADMIN_PASSWORD` and `VOTERS_JWT_SECRET` are the `voters-db` secret's optional `ADMIN_PASSWORD` and `JWT_SECRET`, see `deploy/api/voters-api.yaml`. The cluster repository's `apps.yaml` sets `ADMIN_PASSWORD` from the `VOTERS_ADMIN_PASSWORD` environment variable, which `deploy-apps.sh` writes to Vault. After changing it, run `deploy-apps.sh`, then restart the API, `kubectl delete pod -n voters -l app=voters-api`.
 
 ### Running the Application
 
@@ -90,7 +90,7 @@ mvn spring-boot:run
 
 # Or build and run
 mvn clean package
-java -jar target/voters-api-0.0.1.jar
+java -jar target/voters-api-*.jar
 ```
 
 The API will be available at `http://localhost:8080`, the web UI at `http://localhost:8080/`, which asks you to sign in. On a kind or EKS cluster it is at `https://voters.<dnsSuffix>`, see [Using the API with curl](#using-the-api-with-curl).

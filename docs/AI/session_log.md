@@ -191,3 +191,19 @@ page. Added bin/voters-cli.sh, with --kind and --eks setting the API's URL and t
 
 **Files modified:** bin/voters-cli.sh (new), voters-cli/README.md, README.md, docs/AI/session_log.md;
 aws-eks-voters: local-cluster/apps/inputs/apps.yaml, target-cluster/apps/inputs/apps.yaml
+
+## 2026-12-03 - VOTERS_ADMIN_PASSWORD always wins, 0.0.3
+
+**Request:** Set the admin user's password from VOTERS_ADMIN_PASSWORD in ~/.bash_creds.sh, make it always win, and
+build 0.0.3.
+
+**Response:** Added ADMIN_PASSWORD: ${VOTERS_ADMIN_PASSWORD} to the voters-db secret in both of aws-eks-voters'
+apps.yaml, written to Vault by deploy-apps.sh. AdminBootstrap now resets the admin user's password to
+VOTERS_ADMIN_PASSWORD on every start if it differs, revoking its tokens, and AuthService and UserService refuse to
+change it through the API while it's set. Bumped voters-api to 0.0.3, the jar is referred to as voters-api-*.jar.
+Tested on a local database: a restart with a new password, refusing changes, and keeping tokens when it's unchanged.
+Built and pushed the 0.0.3 images.
+
+**Files modified:** voters-api security/AdminBootstrap.java, AuthService.java, service/UserService.java, pom.xml,
+deploy/api/voters-api.yaml, bin/build-run.sh, CLAUDE.md, voters-api/README.md, docs/spec/access-control.md,
+docs/AI/session_log.md; aws-eks-voters: local-cluster/apps/inputs/apps.yaml, target-cluster/apps/inputs/apps.yaml

@@ -7,6 +7,7 @@ import dae.pc.voters.repository.UserRepository;
 import dae.pc.voters.security.Access;
 import dae.pc.voters.security.AccessChecked;
 import dae.pc.voters.security.AccessControl;
+import dae.pc.voters.security.AdminBootstrap;
 import dae.pc.voters.security.Grants;
 import dae.pc.voters.security.Operation;
 import dae.pc.voters.security.ResourcePolicy;
@@ -37,14 +38,16 @@ public class UserService extends CrudService<User, UserDto, Integer> {
     private final CitizenRepository citizenRepository;
     private final PasswordEncoder passwordEncoder;
     private final AccessControl accessControl;
+    private final AdminBootstrap adminBootstrap;
 
     @Autowired
     public UserService(UserRepository repository, CitizenRepository citizenRepository, PasswordEncoder passwordEncoder,
-                       AccessControl accessControl) {
+                       AccessControl accessControl, AdminBootstrap adminBootstrap) {
         super(repository, "User", "users");
         this.citizenRepository = citizenRepository;
         this.passwordEncoder = passwordEncoder;
         this.accessControl = accessControl;
+        this.adminBootstrap = adminBootstrap;
     }
 
     @Override
@@ -75,6 +78,9 @@ public class UserService extends CrudService<User, UserDto, Integer> {
             throw new BadRequestException("Citizen " + citizen.getId() + " already has a user");
         }
         if (dto.password() != null && !dto.password().isBlank()) {
+            if (adminBootstrap.isPasswordManaged(u)) {
+                throw new BadRequestException("This user's password is set by VOTERS_ADMIN_PASSWORD, change it there");
+            }
             u.setPassword(passwordEncoder.encode(dto.password()));
         } else if (u.getPassword() == null) {
             throw new BadRequestException("password is required for a new user");

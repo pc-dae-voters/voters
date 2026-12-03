@@ -28,7 +28,7 @@ Orchestrates the Python loader pipeline in dependency order (constituencies → 
 ### API (voters-api/, Java 21 + Spring Boot 3.4.2 + Maven)
 ```bash
 cd voters-api && mvn spring-boot:run                    # run from source
-mvn clean package -DskipTests && java -jar target/voters-api-0.0.1.jar
+mvn clean package -DskipTests && java -jar target/voters-api-*.jar
 mvn clean compile          # build only
 mvn test                   # run tests
 mvn clean test jacoco:report   # tests with coverage

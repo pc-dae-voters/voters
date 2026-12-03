@@ -131,7 +131,7 @@ Giving a user roles needs the `GRANT` role in the `users` scope, and taking them
 ## Passwords
 
 - Passwords are bcrypt hashes. `sync_citizen_users` hashes citizens' initial passwords with cost 4, so loading large populations is quick, and the API rehashes a password with cost 10 when its user signs in.
-- The `admin` user is added when the API starts, if it doesn't exist, and given every role nationally in every scope on every start, so it has new scopes and roles too. Its password is `VOTERS_ADMIN_PASSWORD`, or a random password, which is logged, and is only set when it's added.
+- The `admin` user is added when the API starts, if it doesn't exist, and given every role nationally in every scope on every start, so it has new scopes and roles too. Its password is `VOTERS_ADMIN_PASSWORD`, which always wins: the API resets the administrator's password to it on every start if it differs, revoking its tokens, and refuses to change it through the API. If it isn't set, the administrator is added with a random password, which is logged once, and can be changed.
 
 ## Keeping users in step with citizens
 

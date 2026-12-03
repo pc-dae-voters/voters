@@ -23,9 +23,11 @@ import java.util.Map;
 
 /**
  * Adds the administrator, voters.security.admin-username, default admin, if there isn't a user with that name, and
- * gives it every role nationally in every scope, on every start, so it has new scopes and roles too. Its password is
- * VOTERS_ADMIN_PASSWORD, or, if that isn't set, a random password, which is logged. The password is only set when the
- * administrator is added.
+ * gives it every role nationally in every scope, on every start, so it has new scopes and roles too.
+ * <p>
+ * If VOTERS_ADMIN_PASSWORD is set, it's always the administrator's password: it's reset to it on every start if it
+ * differs, which signs the administrator out everywhere, and it can't be changed through the API, see
+ * isPasswordManaged. Otherwise the administrator is added with a random password, which is logged, and can be changed.
  */
 @Component
 public class AdminBootstrap implements ApplicationRunner {
@@ -49,6 +51,13 @@ public class AdminBootstrap implements ApplicationRunner {
         this.transaction = new TransactionTemplate(transactionManager);
         this.username = username;
         this.password = password;
+    }
+
+    /**
+     * Whether the user's password is VOTERS_ADMIN_PASSWORD, so it can't be changed through the API.
+     */
+    public boolean isPasswordManaged(User user) {
+        return !password.isBlank() && username.equals(user.getUsername());
     }
 
     @Override
@@ -77,6 +86,12 @@ public class AdminBootstrap implements ApplicationRunner {
             if (!context.equals(existing.getContext())) {
                 existing.setContext(context);
                 log.info("Gave the administrator user {} every role nationally in every scope", username);
+            }
+            if (!password.isBlank() && !passwordEncoder.matches(password, existing.getPassword())) {
+                existing.setPassword(passwordEncoder.encode(password));
+                existing.setTokenVersion(existing.getTokenVersion() + 1);
+                log.info("Set the administrator user {}'s password to VOTERS_ADMIN_PASSWORD, signing it out everywhere",
+                        username);
             }
             return;
         }

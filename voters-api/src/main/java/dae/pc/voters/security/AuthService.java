@@ -26,16 +26,19 @@ public class AuthService {
     private final TokenService tokenService;
     private final TokenAuthenticationConverter converter;
     private final AccessControl accessControl;
+    private final AdminBootstrap adminBootstrap;
     // Compared with when the username doesn't exist, so signing in takes as long as for a wrong password
     private final String unknownUserHash;
 
     public AuthService(UserRepository userRepository, PasswordEncoder passwordEncoder, TokenService tokenService,
-                       TokenAuthenticationConverter converter, AccessControl accessControl) {
+                       TokenAuthenticationConverter converter, AccessControl accessControl,
+                       AdminBootstrap adminBootstrap) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.tokenService = tokenService;
         this.converter = converter;
         this.accessControl = accessControl;
+        this.adminBootstrap = adminBootstrap;
         this.unknownUserHash = passwordEncoder.encode(UUID.randomUUID().toString());
     }
 
@@ -68,6 +71,9 @@ public class AuthService {
      */
     public TokenDto changePassword(String currentPassword, String newPassword) {
         User user = find(AccessControl.requireUser());
+        if (adminBootstrap.isPasswordManaged(user)) {
+            throw new BadRequestException("This user's password is set by VOTERS_ADMIN_PASSWORD, change it there");
+        }
         if (!passwordEncoder.matches(currentPassword, user.getPassword())) {
             throw new BadRequestException("The current password is wrong");
         }
