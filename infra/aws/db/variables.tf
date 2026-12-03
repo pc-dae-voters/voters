@@ -1,5 +1,5 @@
-# region, owner_email, eks_cluster_name and tf_state_bucket are set from the EKS cluster's tf-config ConfigMap, see
-# infra/aws/flux
+# region, owner_email, eks_cluster_name, tf_state_bucket and ingress_private_zone_id are set from the EKS cluster's
+# tf-config ConfigMap, and db_password from the voters app's tf-vars secret, see infra/aws/flux
 
 variable "region" {
   description = "The AWS region."
@@ -29,7 +29,23 @@ variable "db_name" {
 }
 
 variable "db_username" {
-  description = "The master username for the RDS database."
+  description = "The master username for the RDS database, used by the voters app."
   type        = string
-  default     = "voteradmin"
+  default     = "voters"
+}
+
+variable "db_password" {
+  description = "The master user's password, the voters app's VOTERS_PGPASSWORD. RDS doesn't allow /, @, \" or spaces"
+  type        = string
+  sensitive   = true
+}
+
+variable "ingress_domain" {
+  description = "The EKS cluster's ingress domain, its cluster-config ConfigMap's dnsSuffix"
+  type        = string
+}
+
+variable "ingress_private_zone_id" {
+  description = "The EKS cluster's ingress domain's private hosted zone, the database's host name, voters-db.<domain>, is added to it"
+  type        = string
 }

@@ -15,7 +15,7 @@ output "db_instance_name" {
 
 output "db_password" {
   description = "The password for the master user."
-  value       = random_password.password.result
+  value       = var.db_password
   sensitive   = true
 } 
 output "db_instance_address" {

@@ -14,13 +14,17 @@ declare -A TABLE_DEPENDENCIES=(
     ["con-postcodes"]="constituencies"
     ["addresses"]="places"
     ["citizen-status"]=""
-    ["citizen"]="citizen-status"
-    ["voters"]="addresses citizen"
     ["first-names"]=""
     ["surnames"]=""
-    ["births"]="voters"
+    ["citizen"]="citizen-status first-names surnames"
+    ["voters"]="addresses citizen"
+    ["births"]="citizen first-names surnames places"
     ["citizen-changes"]="citizen"
     ["marriages"]="citizen"
+    ["roles"]=""
+    ["scopes"]="roles"
+    ["users"]="citizen"
+    ["auth-keys"]=""
 )
 
 function usage() {
@@ -31,6 +35,8 @@ function usage() {
     echo "  --debug    Enable debug mode (set -x)" >&2
     echo "  --delete   Delete existing tables before creating new ones" >&2
     echo "  --tables   Comma-separated list of tables to create/update" >&2
+    echo "  --no-dependencies  Only create the --tables, not the tables they depend on, whose SQL drops and" >&2
+    echo "             recreates them, e.g. to add the users tables to a loaded database" >&2
     echo "             Available tables: ${!TABLE_DEPENDENCIES[*]}" >&2
 }
 
@@ -61,13 +67,14 @@ function get_dependent_tables() {
 function delete_table() {
     local table=$1
     echo "Dropping table ${table}..."
-    psql -c "DROP TABLE IF EXISTS \"${table}\" CASCADE;"
+    psql -v ON_ERROR_STOP=1 -c "DROP TABLE IF EXISTS \"${table}\" CASCADE;"
 }
 
 # Parse command line arguments
 DELETE_TABLES=false
 SELECTED_TABLES=""
 DEBUG=false
+WITH_DEPENDENCIES=true
 
 while [[ $# -gt 0 ]]; do
     case $1 in
@@ -81,6 +88,10 @@ while [[ $# -gt 0 ]]; do
             ;;
         --delete)
             DELETE_TABLES=true
+            shift
+            ;;
+        --no-dependencies)
+            WITH_DEPENDENCIES=false
             shift
             ;;
         --tables)
@@ -106,8 +117,6 @@ if ! command -v psql &> /dev/null; then
     exit 1
 fi
 
-# Determine the project root using git
-PROJECT_ROOT=$(git rev-parse --show-toplevel)
 SCRIPT_DIR=$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )
 DB_DIR="$SCRIPT_DIR/../db"
 
@@ -149,14 +158,18 @@ if [[ -n "$SELECTED_TABLES" ]]; then
     # Get all required tables including dependencies
     SQL_FILES=()
     for table in "${REQUESTED_TABLES[@]}"; do
+        if [[ "$WITH_DEPENDENCIES" == "false" ]]; then
+            SQL_FILES+=("${table}.sql")
+            continue
+        fi
         deps=($(get_dependent_tables "$table"))
         for dep in "${deps[@]}"; do
             SQL_FILES+=("${dep}.sql")
         done
     done
     
-    # Remove duplicates while preserving order
-    SQL_FILES=($(printf "%s\n" "${SQL_FILES[@]}" | sort -u))
+    # Remove duplicates, keeping the first, so dependencies stay before the tables that need them
+    SQL_FILES=($(printf "%s\n" "${SQL_FILES[@]}" | awk '!seen[$0]++'))
 else
     # Use all tables in dependency order
     SQL_FILES=(
@@ -166,18 +179,24 @@ else
         "con-postcodes.sql"
         "addresses.sql"
         "citizen-status.sql"
-        "citizen.sql"
-        "voters.sql"
         "first-names.sql"
         "surnames.sql"
+        "citizen.sql"
+        "voters.sql"
         "births.sql"
         "citizen-changes.sql"
         "marriages.sql"
+        "roles.sql"
+        "scopes.sql"
+        "users.sql"
+        "auth-keys.sql"
+        "extras.sql"
     )
 fi
 
-# Return to the db directory to execute SQL files
-cd "${PROJECT_ROOT}/db"
+# Return to the db directory to execute SQL files, it is next to this script's directory, so the script also works
+# outside a git checkout, e.g. in the voters-db image, see db/Dockerfile
+cd "${DB_DIR}"
 
 echo "Executing SQL scripts..."
 for file in "${SQL_FILES[@]}"; do
@@ -186,7 +205,8 @@ for file in "${SQL_FILES[@]}"; do
         delete_table "$table_name"
     fi
     echo " - Running ${file}..."
-    psql -f "$file"
+    # Stop at the first error, rather than carry on and report success
+    psql -v ON_ERROR_STOP=1 -f "$file"
 done
 
 echo "All tables created successfully." 

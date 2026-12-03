@@ -17,4 +17,4 @@ cd "${SCRIPT_DIR}/../voters-api"
 mvn clean package -DskipTests
 
 # Run the application
-java -jar target/voters-api-0.0.1.jar 
+java -jar target/voters-api-*.jar 

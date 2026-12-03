@@ -1,29 +1,43 @@
 # Debug pod for querying the voters database, the mac-k8s debug-pod image, which has psql. The database is in the
-# voters VPC, which is peered with the EKS cluster's. Use it with:
-#   kubectl exec -it -n voters deploy/voters-debug -- bash
-#   source /etc/voters-db/db-env.sh && psql
+# voters VPC, which is peered with the EKS cluster's, at voters-db.<ingress domain>. psql uses the PG* environment
+# variables, the password is the voters-db secret's, the app's secret in the cluster repository's apps.yaml. Use it with:
+#   kubectl exec -it -n voters deploy/voters-debug -- psql
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: ${appName}
+  name: voters-debug
   namespace: ${nameSpace}
   labels:
-    app: ${appName}
+    app: voters-debug
 spec:
   replicas: 1
   selector:
     matchLabels:
-      app: ${appName}
+      app: voters-debug
   template:
     metadata:
       labels:
-        app: ${appName}
+        app: voters-debug
     spec:
       containers:
         - name: debug
           image: paulcarltondae/debug-pod:0.2.0
           imagePullPolicy: IfNotPresent
           command: ["/bin/sh", "-c", "sleep infinity"]
+          env:
+            - name: PGHOST
+              value: voters-db.${dnsSuffix}
+            - name: PGPORT
+              value: "5432"
+            - name: PGDATABASE
+              value: voters
+            - name: PGUSER
+              value: voters
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: voters-db
+                  key: PGPASSWORD
           resources:
             requests:
               cpu: 50m
@@ -45,13 +59,7 @@ spec:
             # The only writable path, HOME is /tmp, e.g. for psql's history
             - name: tmp
               mountPath: /tmp
-            - name: voters-db
-              mountPath: /etc/voters-db
-              readOnly: true
       volumes:
         - name: tmp
           emptyDir:
             sizeLimit: 1Gi
-        - name: voters-db
-          secret:
-            secretName: voters-db

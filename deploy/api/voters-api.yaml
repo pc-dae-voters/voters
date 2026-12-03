@@ -1,0 +1,139 @@
+# The voters API and web UI, the voters-api image, see voters-api/Dockerfile, at https://voters.${dnsSuffix}, with a
+# certificate signed by the local CA. The database's host is the voters-db Service on a kind cluster, deploy/eks sets
+# the RDS database's, voters-db.<ingress domain>. The password is the voters-db secret's PGPASSWORD, the app's secret in
+# the cluster repository's apps.yaml, set from the VOTERS_PGPASSWORD environment variable
+apiVersion: v1
+kind: Service
+metadata:
+  name: voters-api
+  namespace: ${nameSpace}
+  labels:
+    app: voters-api
+spec:
+  selector:
+    app: voters-api
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: voters-api
+  namespace: ${nameSpace}
+  labels:
+    app: voters-api
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: voters-api
+  template:
+    metadata:
+      labels:
+        app: voters-api
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: voters-api
+          image: ${votersRegistry:=localhost:5001}/voters-api:${votersImageTag:=0.0.1}
+          # bin/build-images.sh --restart pushes a new image with the same tag and restarts the deployment
+          imagePullPolicy: Always
+          env:
+            - name: PGHOST
+              value: voters-db
+            - name: PGPORT
+              value: "5432"
+            - name: PGDATABASE
+              value: voters
+            - name: PGUSER
+              value: voters
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: voters-db
+                  key: PGPASSWORD
+            # The admin user's password, always, if the voters-db secret has ADMIN_PASSWORD, otherwise a random
+            # password is logged when it's added, see voters-api/README.md. The tokens' signing key is in the
+            # auth_keys table unless the secret has JWT_SECRET
+            - name: VOTERS_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: voters-db
+                  key: ADMIN_PASSWORD
+                  optional: true
+            - name: VOTERS_JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: voters-db
+                  key: JWT_SECRET
+                  optional: true
+          ports:
+            - name: http
+              containerPort: 8080
+          startupProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            periodSeconds: 5
+            failureThreshold: 36
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            periodSeconds: 20
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: http
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 100m
+              memory: 384Mi
+            limits:
+              memory: 768Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            # Tomcat's work folder
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: voters-api
+  namespace: ${nameSpace}
+  annotations:
+    cert-manager.io/cluster-issuer: local-ca-issuer
+spec:
+  ingressClassName: ${ingressClassName}
+  tls:
+    - secretName: voters-tls
+      hosts:
+        - voters.${dnsSuffix}
+  rules:
+    - host: voters.${dnsSuffix}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: voters-api
+                port:
+                  name: http

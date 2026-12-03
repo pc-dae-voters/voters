@@ -1,0 +1,5 @@
+# The voters API and web UI, used by deploy/kind and deploy/eks
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - voters-api.yaml

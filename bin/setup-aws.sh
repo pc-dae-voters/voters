@@ -29,6 +29,9 @@ function usage() {
     echo "  --data-folder <path>  The data folder to upload, default ../data"
     echo "  --skip-data-upload    Skip the data upload step."
     echo "  --skip-data-load      Skip the data loading step."
+    echo "  --users-only          Don't reload the data, only upload test-people.json and add the access control"
+    echo "                        tables, if they don't exist, the test people and the citizens' users, see"
+    echo "                        bin/load-users.sh. The data upload only sends new or changed files anyway"
     echo "  --timeout <duration>  How long to wait for each part of the infrastructure, default 60m"
     echo "  --debug               Enable debug mode (set -x)."
     exit 1
@@ -58,6 +61,7 @@ function mgr_ssh() {
 # --- Argument Parsing ---
 SKIP_DATA_UPLOAD=false
 SKIP_DATA_LOAD=false
+USERS_ONLY=false
 DATA_FOLDER="../data"
 TIMEOUT="60m"
 
@@ -76,6 +80,10 @@ while [[ $# -gt 0 ]]; do
             ;;
         --skip-data-load)
             SKIP_DATA_LOAD=true
+            shift
+            ;;
+        --users-only)
+            USERS_ONLY=true
             shift
             ;;
         --timeout)
@@ -161,7 +169,19 @@ mgr_ssh "mountpoint -q /data" || { log_error "The data volume is not mounted at 
 log_success "Manager instance set up, data volume mounted at /data"
 
 # --- Data ---
-if [[ "${SKIP_DATA_UPLOAD}" == "false" ]]; then
+if [[ "${USERS_ONLY}" == "true" ]]; then
+    log_step "Step 4: Uploading the test people and adding the users"
+    if [[ "${SKIP_DATA_UPLOAD}" == "false" ]]; then
+        ./bin/upload-data.sh --data-folder "${DATA_FOLDER}" --update test-people.json
+    fi
+    mgr_ssh "cd /home/ec2-user/pc-dae-voters && git pull --quiet"
+    if ! mgr_ssh "cd /home/ec2-user/pc-dae-voters && ./bin/load-users.sh"; then
+        log_error "Adding the users failed. Check the output above. Aborting."
+        exit 1
+    fi
+    log_success "Users added"
+    SKIP_DATA_LOAD=true
+elif [[ "${SKIP_DATA_UPLOAD}" == "false" ]]; then
     log_step "Step 4: Uploading data files"
     ./bin/upload-data.sh --data-folder "${DATA_FOLDER}"
     log_success "Data files uploaded"
@@ -182,17 +202,7 @@ if [[ "${SKIP_DATA_LOAD}" == "false" ]]; then
     fi
     log_success "Data loaded into the database"
 else
-    log_warning "Skipping data load (--skip-data-load specified)"
-fi
-
-# --- Database credentials ---
-# For apps on the EKS cluster that use the database, e.g. the voters-debug pod, see debug/
-log_step "Step 6: Writing the database's connection details to Vault"
-if [[ -n "${VAULT_ADDR:-}" && -n "${VAULT_TOKEN:-}" ]]; then
-    ./bin/db-vault-secret.sh
-    log_success "Database connection details written to Vault"
-else
-    log_warning "VAULT_ADDR and VAULT_TOKEN aren't set, run bin/db-vault-secret.sh in the cluster repository's target-cluster folder"
+    log_warning "Skipping data load (--skip-data-load or --users-only specified)"
 fi
 
 # --- Final Summary ---
@@ -201,4 +211,6 @@ echo -e "${GREEN}=== Setup Complete! ===${NC}"
 echo "Next steps:"
 echo "  • SSH to manager instance: ./bin/mgr-ssh.sh"
 echo "  • Check database: ./bin/mgr-ssh.sh 'cd pc-dae-voters && ./bin/db-query.sh'"
-echo "  • Or from the EKS cluster: kubectl exec -it -n voters deploy/voters-debug -- bash -c 'source /etc/voters-db/db-env.sh && psql'"
+voters_host="$(kubectl get ingress voters-api -n voters -o jsonpath='{.spec.rules[0].host}' 2>/dev/null || true)"
+echo "  • API and web UI: https://${voters_host:-voters.<ingress domain>}"
+echo "  • Or from the EKS cluster: kubectl exec -it -n voters deploy/voters-debug -- psql"

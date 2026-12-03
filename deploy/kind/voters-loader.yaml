@@ -1,0 +1,70 @@
+# Loads the data subset in the voters-loader image, see db/loader.Dockerfile, generating the app's votersPeople people. The
+# data is only loaded if the voters table is empty, see bin/kind-load-data.sh. Flux recreates the Job when it changes,
+# e.g. its image tag, it is kept when it completes so it isn't run again on every reconciliation
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: voters-loader
+  namespace: ${nameSpace}
+  labels:
+    app: voters-loader
+  annotations:
+    kustomize.toolkit.fluxcd.io/force: enabled
+spec:
+  backoffLimit: 2
+  template:
+    metadata:
+      labels:
+        app: voters-loader
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: loader
+          image: ${votersRegistry:=localhost:5001}/voters-loader:${votersImageTag:=0.0.1}
+          imagePullPolicy: Always
+          env:
+            # From the app's config ConfigMap, a substituted number would be an integer, not a string. The default,
+            # if it isn't set, is bin/kind-load-data.sh's
+            - name: NUM_PEOPLE
+              valueFrom:
+                configMapKeyRef:
+                  name: ${appName}-config
+                  key: votersPeople
+                  optional: true
+            - name: PGHOST
+              value: voters-db
+            - name: PGPORT
+              value: "5432"
+            - name: PGDATABASE
+              value: voters
+            - name: PGUSER
+              value: voters
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: voters-db
+                  key: PGPASSWORD
+          resources:
+            requests:
+              cpu: 200m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi

@@ -35,3 +35,4 @@ spec:
         - owner_email
         - tf_state_bucket
         - eks_cluster_name
+        - ingress_private_zone_id
