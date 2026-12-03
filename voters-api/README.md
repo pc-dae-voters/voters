@@ -67,10 +67,17 @@ The database needs the `roles`, `scopes`, `users` and `auth_keys` tables, which 
 DATA_DIR=../data ./bin/load-users.sh
 ```
 
-If `VOTERS_ADMIN_PASSWORD` isn't set, the administrator's password is in the API's log when it first starts:
+If `VOTERS_ADMIN_PASSWORD` isn't set, the administrator's password is in the log of the API pod that added it, it's only logged once:
 
 ```bash
 kubectl logs -n voters deploy/voters-api | grep 'administrator user'
+```
+
+If that pod has gone, e.g. it was restarted with `kubectl rollout restart`, which Flux undoes by rolling the API out again, restart the API with `kubectl delete pod -n voters -l app=voters-api` in future. To set the administrator's password, sign in as another administrator, e.g. `paul.carlton`, and change it:
+
+```bash
+./bin/voters-cli.sh --kind login paul.carlton
+./bin/voters-cli.sh --kind update users "$(./bin/voters-cli.sh --kind -o json list users -f q=admin | jq '.[] | select(.username == "admin") | .id')" --set password='<new password>'
 ```
 
 On a cluster, `VOTERS_ADMIN_PASSWORD` and `VOTERS_JWT_SECRET` are the `voters-db` secret's optional `ADMIN_PASSWORD` and `JWT_SECRET`, see `deploy/api/voters-api.yaml`.

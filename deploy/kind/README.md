@@ -73,7 +73,9 @@ PGHOST=localhost PGPORT=15432 PGDATABASE=voters PGUSER=voters \
   PGPASSWORD="$(kubectl get secret -n voters voters-db -o jsonpath='{.data.PGPASSWORD}' | base64 -d)" \
   DATA_DIR=../data ./bin/load-users.sh
 kill %1
-kubectl rollout restart -n voters deploy/voters-api
+# Restarts the API, so it adds the admin user. Not kubectl rollout restart, Flux undoes its annotation, which rolls
+# the API out again, losing the log with admin's password
+kubectl delete pod -n voters -l app=voters-api
 ```
 
 Query the database using `psql` in the database pod:
