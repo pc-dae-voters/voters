@@ -18,7 +18,7 @@ import java.util.Set;
 /**
  * Service for the con-postcodes table, which maps postcodes to constituency codes. The postcode is the id, it is
  * normalised to upper case without spaces, so SW1A 1AA and sw1a1aa are the same postcode. List filters: q, the start
- * of the postcode, and conCode.
+ * of the postcode, conCode and constituency, part of the constituency's name.
  */
 @Service
 public class PostcodeService extends CrudService<ConPostcode, PostcodeDto, String> {
@@ -73,6 +73,12 @@ public class PostcodeService extends CrudService<ConPostcode, PostcodeDto, Strin
                 .add(filters.get("q"), q -> (root, query, cb) ->
                         Filters.startsWith(cb, root.get("postcode"), Filters.normalisePostcode(q)))
                 .equal(filters.get("conCode"), root -> root.get("conCode"))
+                .add(filters.get("constituency"), name -> (root, query, cb) -> {
+                    Subquery<String> codes = query.subquery(String.class);
+                    Root<Constituency> c = codes.from(Constituency.class);
+                    codes.select(c.get("code")).where(Filters.contains(cb, c.get("name"), name));
+                    return root.get("conCode").in(codes);
+                })
                 .build();
     }
 

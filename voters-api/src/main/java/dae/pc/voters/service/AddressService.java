@@ -12,18 +12,20 @@ import dae.pc.voters.repository.CountryRepository;
 import dae.pc.voters.repository.PlaceRepository;
 import dae.pc.voters.security.ResourcePolicy;
 import jakarta.persistence.criteria.From;
+import jakarta.persistence.criteria.Path;
 import jakarta.persistence.criteria.Root;
 import jakarta.persistence.criteria.Subquery;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 
+import java.util.List;
 import java.util.Set;
 import java.util.function.Function;
 
 /**
- * Service for addresses. List filters: q, part of the address, postcode, the start of the postcode, placeId and
- * constituencyId.
+ * Service for addresses. List filters: q, part of the address, postcode, the start of the postcode, placeId, place, part
+ * of the place's name, constituencyId and constituency, part of the constituency's name.
  */
 @Service
 public class AddressService extends CrudService<Address, AddressDto, Integer> {
@@ -77,7 +79,10 @@ public class AddressService extends CrudService<Address, AddressDto, Integer> {
                 .add(filters.get("postcode"), p -> (root, query, cb) ->
                         Filters.startsWith(cb, root.get("postcode"), Filters.normalisePostcode(p)))
                 .equal(filters.getInt("placeId"), root -> root.get("place").get("id"))
+                .add(filters.get("place"), p -> (root, query, cb) ->
+                        Filters.contains(cb, root.join("place").get("name"), p))
                 .add(filters.getInt("constituencyId"), id -> inConstituency(id, root -> root))
+                .add(filters.get("constituency"), name -> inConstituencyNamed(name, root -> root))
                 .build();
     }
 
@@ -96,6 +101,17 @@ public class AddressService extends CrudService<Address, AddressDto, Integer> {
                 .filter(cp -> cp.getConCode() != null)
                 .flatMap(cp -> constituencyRepository.findByCode(cp.getConCode()))
                 .orElse(null);
+    }
+
+    /**
+     * Matches records whose address is in a constituency whose name contains the text, ignoring case.
+     *
+     * @param address the address, from the record being matched
+     */
+    public <X> Specification<X> inConstituencyNamed(String name, Function<Root<X>, Path<Address>> address) {
+        List<Integer> constituencies = constituencyRepository.findIdsByNameContaining(name);
+        return (root, query, cb) -> constituencies.isEmpty() ? cb.disjunction()
+                : Domicile.addressIn(address.apply(root), constituencies, query, cb);
     }
 
     /**

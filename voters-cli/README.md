@@ -96,11 +96,11 @@ The resources are the API's, `/api/<resource>`:
 
 | Resource | Id | Filters |
 | --- | --- | --- |
-| `voters` | Number | `q`, words in the name, `citizenId`, `addressId`, `postcode`, the start of the postcode, `placeId`, `constituencyId`, `openRegister` |
+| `voters` | Number | `q`, words in the name, `citizenId`, `addressId`, `postcode`, the start of the postcode, `placeId`, `place`, `constituencyId`, `constituency`, `openRegister` |
 | `citizens` | Number | `q`, words in the name, `firstName`, `surname`, `gender`, `M` or `F`, `statusCode`, `alive`, `true` or `false` |
 | `constituencies` | Number | `q`, part of the name or code, `nation`, `region` |
-| `postcodes` | Postcode | `q`, the start of the postcode, `conCode` |
-| `addresses` | Number | `q`, part of the address, `postcode`, `placeId`, `constituencyId` |
+| `postcodes` | Postcode | `q`, the start of the postcode, `conCode`, `constituency` |
+| `addresses` | Number | `q`, part of the address, `postcode`, `placeId`, `place`, `constituencyId`, `constituency` |
 | `places` | Number | `q`, part of the name, `countryId` |
 | `countries` | Number | `q`, part of the name |
 | `births` | Number | `citizenId`, `fatherId`, `motherId`, `parentId`, either parent, `placeId` |
@@ -122,6 +122,8 @@ voters-cli list voters -f constituencyId=218 -f openRegister=true --sort registr
 voters-cli list citizens -f surname=smith -f alive=true --size 50
 voters-cli list postcodes -f q="BB11 2"
 voters-cli list marriages -f citizenId=115
+voters-cli list voters -f constituency=salisbury --sort address.postcode
+voters-cli list addresses -f place=abingdon --sort constituencyName
 ```
 
 | Option | Description |

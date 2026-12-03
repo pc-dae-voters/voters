@@ -18,7 +18,8 @@ import java.util.Set;
 
 /**
  * Service for voter registrations. List filters: q, words in the voter's name, citizenId, addressId, postcode, the
- * start of the postcode, placeId, constituencyId and openRegister, true or false.
+ * start of the postcode, placeId, place, part of the place's name, constituencyId, constituency, part of the
+ * constituency's name, and openRegister, true or false.
  */
 @Service
 public class VoterService extends CrudService<Voter, VoterDto, Long> {
@@ -83,7 +84,10 @@ public class VoterService extends CrudService<Voter, VoterDto, Long> {
                 .add(filters.get("postcode"), p -> (root, query, cb) ->
                         Filters.startsWith(cb, root.get("address").get("postcode"), Filters.normalisePostcode(p)))
                 .equal(filters.getInt("placeId"), root -> root.get("address").get("place").get("id"))
+                .add(filters.get("place"), p -> (root, query, cb) ->
+                        Filters.contains(cb, root.join("address").join("place").get("name"), p))
                 .add(filters.getInt("constituencyId"), id -> addressService.inConstituency(id, root -> root.join("address")))
+                .add(filters.get("constituency"), name -> addressService.inConstituencyNamed(name, root -> root.get("address")))
                 .equal(filters.getBoolean("openRegister"), root -> root.get("openRegister"))
                 .build();
     }

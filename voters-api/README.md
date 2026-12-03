@@ -144,11 +144,11 @@ The resources, their list filters and fields. Read-only fields, e.g. the names o
 
 | Resource | Filters | Writable fields | Read-only fields |
 | --- | --- | --- | --- |
-| `voters` | `q`, words in the name, `citizenId`, `addressId`, `postcode`, the start of the postcode, `placeId`, `constituencyId`, `openRegister` | `citizenId`*, `addressId`*, `openRegister`, default `false`, `registrationDate`, default today | `id`, `citizenName`, `address`, `postcode`, `placeName`, `constituencyId`, `constituencyName` |
+| `voters` | `q`, words in the name, `citizenId`, `addressId`, `postcode`, the start of the postcode, `placeId`, `place`, part of the place's name, `constituencyId`, `constituency`, part of the constituency's name, `openRegister` | `citizenId`*, `addressId`*, `openRegister`, default `false`, `registrationDate`, default today | `id`, `citizenName`, `address`, `postcode`, `placeName`, `constituencyId`, `constituencyName` |
 | `citizens` | `q`, words in the name, `firstName`, `surname`, `gender`, `statusCode`, `alive` | `statusId` or `statusCode`, `firstNameId` or `firstName`, `surnameId` or `surname`, `gender`, `M` or `F`, `died` | `id`, `statusDescription`, `birthDate`, `voterId` |
 | `constituencies` | `q`, part of the name or code, `nation`, `region` | `code`, `name`*, `tla`, `nation`, `region`, `ctype`, `area` | `id` |
-| `postcodes` | `q`, the start of the postcode, `conCode` | `postcode`*, the id, `conCode`* | `constituencyId`, `constituencyName` |
-| `addresses` | `q`, part of the address, `postcode`, `placeId`, `constituencyId` | `address`*, `postcode`*, `placeId`, `constituencyId`, `countryId` | `id`, `placeName`, `constituencyName`, `countryName` |
+| `postcodes` | `q`, the start of the postcode, `conCode`, `constituency`, part of the constituency's name | `postcode`*, the id, `conCode`* | `constituencyId`, `constituencyName` |
+| `addresses` | `q`, part of the address, `postcode`, `placeId`, `place`, part of the place's name, `constituencyId`, `constituency`, part of the constituency's name | `address`*, `postcode`*, `placeId`, `constituencyId`, `countryId` | `id`, `placeName`, `constituencyName`, `countryName` |
 | `places` | `q`, part of the name, `countryId` | `name`*, `countryId` | `id`, `countryName` |
 | `countries` | `q`, part of the name | `name`* | `id` |
 | `births` | `citizenId`, `fatherId`, `motherId`, `parentId`, either parent, `placeId` | `citizenId`, `date`*, `firstNameId` or `firstName`, `surnameId` or `surname`, `gender`, `placeId`, `fatherId`, `motherId` | `id`, `citizenName`, `placeName`, `fatherName`, `motherName` |
@@ -187,7 +187,18 @@ Related records are found with the filters, e.g. a citizen's birth, marriages, c
 | --- | --- |
 | `page` | The page, from 0, default 0 |
 | `size` | The page size, default 20, maximum 500 |
-| `sort` | `<property>` or `<property>,asc` or `<property>,desc`, a field of the resource's records, repeatable, default `id` |
+| `sort` | `<property>` or `<property>,asc` or `<property>,desc`, a field of the resource's records, or of the records it refers to, e.g. `address.postcode` for voters, repeatable, default `id` |
+
+Sort properties that aren't the record's own fields:
+
+| Resource | Sort by | Property |
+| --- | --- | --- |
+| `voters` | Name, surname | `citizen.surname.name` |
+| `voters` | Address, postcode, place | `address.address`, `address.postcode`, `address.place.name` |
+| `voters` | Constituency | `address.constituencyName` |
+| `citizens` | Born | `birthDate` |
+| `addresses` | Place, constituency | `place.name`, `constituencyName` |
+| `postcodes` | Constituency | `constituencyName` |
 
 A list returns the page's records in `content`, and the page's details in `page`:
 

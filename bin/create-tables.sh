@@ -190,7 +190,7 @@ else
         "scopes.sql"
         "users.sql"
         "auth-keys.sql"
-        "indexes.sql"
+        "extras.sql"
     )
 fi
 

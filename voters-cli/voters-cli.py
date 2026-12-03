@@ -36,11 +36,11 @@ RESOURCES = {
 }
 
 FILTERS = {
-    "voters": "q (name), citizenId, addressId, postcode, placeId, constituencyId, openRegister",
+    "voters": "q (name), citizenId, addressId, postcode, placeId, place, constituencyId, constituency, openRegister",
     "citizens": "q (name), firstName, surname, gender, statusCode, alive",
     "constituencies": "q (name or code), nation, region",
-    "postcodes": "q (postcode prefix), conCode",
-    "addresses": "q (address), postcode, placeId, constituencyId",
+    "postcodes": "q (postcode prefix), conCode, constituency",
+    "addresses": "q (address), postcode, placeId, place, constituencyId, constituency",
     "places": "q (name), countryId",
     "countries": "q (name)",
     "births": "citizenId, fatherId, motherId, parentId, placeId",

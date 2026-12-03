@@ -23,4 +23,10 @@ public interface ConstituencyRepository extends BaseRepository<Constituency, Int
 
     @Query("SELECT c.id FROM Constituency c")
     List<Integer> findAllIds();
+
+    /**
+     * The ids of the constituencies whose name contains the text, ignoring case.
+     */
+    @Query("SELECT c.id FROM Constituency c WHERE lower(c.name) LIKE lower(concat('%', :name, '%'))")
+    List<Integer> findIdsByNameContaining(String name);
 }

@@ -1,6 +1,7 @@
 package dae.pc.voters.entity;
 
 import jakarta.persistence.*;
+import org.hibernate.annotations.Formula;
 
 /**
  * Entity mapping a postcode to its constituency's code, see db/con-postcodes.sql. Postcodes are stored in upper case
@@ -17,6 +18,10 @@ public class ConPostcode {
     @Column(name = "con_code")
     private String conCode;
 
+    // Read-only, the constituency's name, so lists can be sorted by it
+    @Formula("(SELECT c.name FROM constituencies c WHERE c.code = con_code)")
+    private String constituencyName;
+
     public ConPostcode() {}
 
     public String getPostcode() { return postcode; }
@@ -24,4 +29,6 @@ public class ConPostcode {
 
     public String getConCode() { return conCode; }
     public void setConCode(String conCode) { this.conCode = conCode; }
+
+    public String getConstituencyName() { return constituencyName; }
 }

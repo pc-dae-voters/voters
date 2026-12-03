@@ -25,15 +25,15 @@ const RESOURCES = {
     label: r => r.citizenName || `Voter ${r.id}`,
     columns: [
       col('id', 'ID', { sort: 'id', num: true }),
-      col('citizenName', 'Name', { link: link('citizens', 'citizenId') }),
-      col('address', 'Address', { link: link('addresses', 'addressId') }),
-      col('postcode', 'Postcode'),
-      col('constituencyName', 'Constituency', { link: link('constituencies', 'constituencyId') }),
+      col('citizenName', 'Name', { sort: 'citizen.surname.name', link: link('citizens', 'citizenId') }),
+      col('address', 'Address', { sort: 'address.address', link: link('addresses', 'addressId') }),
+      col('postcode', 'Postcode', { sort: 'address.postcode' }),
+      col('constituencyName', 'Constituency', { sort: 'address.constituencyName', link: link('constituencies', 'constituencyId') }),
       col('openRegister', 'Open register', { sort: 'openRegister', bool: true }),
       col('registrationDate', 'Registered', { sort: 'registrationDate' }),
     ],
     filters: [
-      field('q', 'Name'), field('postcode', 'Postcode'),
+      field('q', 'Name'), field('postcode', 'Postcode'), field('place', 'Place'), field('constituency', 'Constituency'),
       field('openRegister', 'Open register', { type: 'bool' }),
     ],
     fields: [
@@ -110,10 +110,10 @@ const RESOURCES = {
       col('id', 'ID', { sort: 'id', num: true }),
       col('address', 'Address', { sort: 'address', link: link('addresses', 'id') }),
       col('postcode', 'Postcode', { sort: 'postcode', link: link('postcodes', 'postcode') }),
-      col('placeName', 'Place', { link: link('places', 'placeId') }),
-      col('constituencyName', 'Constituency', { link: link('constituencies', 'constituencyId') }),
+      col('placeName', 'Place', { sort: 'place.name', link: link('places', 'placeId') }),
+      col('constituencyName', 'Constituency', { sort: 'constituencyName', link: link('constituencies', 'constituencyId') }),
     ],
-    filters: [field('q', 'Address'), field('postcode', 'Postcode')],
+    filters: [field('q', 'Address'), field('postcode', 'Postcode'), field('place', 'Place'), field('constituency', 'Constituency')],
     fields: [
       field('address', 'Address', { required: true, wide: true }),
       field('postcode', 'Postcode', { required: true }),
@@ -131,9 +131,9 @@ const RESOURCES = {
     columns: [
       col('postcode', 'Postcode', { sort: 'postcode', link: link('postcodes', 'postcode') }),
       col('conCode', 'Constituency code', { sort: 'conCode' }),
-      col('constituencyName', 'Constituency', { link: link('constituencies', 'constituencyId') }),
+      col('constituencyName', 'Constituency', { sort: 'constituencyName', link: link('constituencies', 'constituencyId') }),
     ],
-    filters: [field('q', 'Postcode starts with'), field('conCode', 'Constituency code')],
+    filters: [field('q', 'Postcode starts with'), field('constituency', 'Constituency'), field('conCode', 'Constituency code')],
     fields: [
       field('postcode', 'Postcode', { required: true, readonlyOnEdit: true }),
       field('conCode', 'Constituency code', { required: true }),

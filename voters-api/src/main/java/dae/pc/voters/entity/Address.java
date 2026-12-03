@@ -1,6 +1,7 @@
 package dae.pc.voters.entity;
 
 import jakarta.persistence.*;
+import org.hibernate.annotations.Formula;
 
 /**
  * Entity representing an address, see db/addresses.sql. load-addresses.py leaves constituency_id NULL, the
@@ -32,6 +33,13 @@ public class Address {
     @JoinColumn(name = "country_id")
     private Country country;
 
+    // Read-only, the constituency's name, from constituency_id or, if it's not set, the postcode, see
+    // AddressService.constituencyOf, so lists can be sorted by it. con_postcodes is a view of "con-postcodes",
+    // see db/extras.sql, Hibernate qualifies quoted names with the address's alias
+    @Formula("(SELECT c.name FROM constituencies c WHERE c.id = constituency_id OR (constituency_id IS NULL"
+            + " AND c.code = (SELECT cp.con_code FROM con_postcodes cp WHERE cp.postcode = postcode)))")
+    private String constituencyName;
+
     public Address() {}
 
     public Integer getId() { return id; }
@@ -51,4 +59,6 @@ public class Address {
 
     public Country getCountry() { return country; }
     public void setCountry(Country country) { this.country = country; }
+
+    public String getConstituencyName() { return constituencyName; }
 }

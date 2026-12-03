@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 
 # Adds the users to a database that's already loaded, without reloading the data: creates the access control tables
-# if they don't exist, and indexes/indexes.sql's indexes, then loads the test people, DATA_DIR/test-people.json, and adds a user for each living adult
-# citizen. Both loaders keep what's already there, so this can be run again, e.g. after changing test-people.json
+# if they don't exist, and db/extras.sql's indexes and views, then loads the test people, DATA_DIR/test-people.json,
+# and adds a user for each living adult citizen. Both loaders keep what's already there, so this can be run again, e.g. after changing test-people.json
 # Version: 1.0
 # Author: Paul Carlton (mailto:paul.carlton@dae.mn)
 
@@ -49,8 +49,8 @@ if [[ "$(psql -tAc "SELECT to_regclass('public.users') IS NOT NULL")" != "t" ]];
     "${SCRIPT_DIR}/create-tables.sh" --tables roles,scopes,users,auth-keys --no-dependencies
 fi
 
-# Indexes added since the data was loaded, they already exist in a new database
-psql -v ON_ERROR_STOP=1 -q -f "${PROJECT_ROOT}/db/indexes.sql"
+# Indexes and views added since the data was loaded, they already exist in a new database
+psql -v ON_ERROR_STOP=1 -q -f "${PROJECT_ROOT}/db/extras.sql"
 
 python3 "${PROJECT_ROOT}/db/load-test-people.py" --people-file "${DATA_DIR}/test-people.json"
 python3 "${PROJECT_ROOT}/db/load-users.py"

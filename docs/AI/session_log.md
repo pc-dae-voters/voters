@@ -223,3 +223,22 @@ the indexes to both databases.
 **Files modified:** db/indexes.sql (new), bin/create-tables.sh, bin/load-users.sh, voters-api/pom.xml,
 entity/Citizen.java, service/CitizenService.java, static/index.html, static/js/app.js, docs/AI/session_log.md;
 aws-eks-voters: local-cluster/apps/inputs/apps.yaml, target-cluster/apps/inputs/apps.yaml
+
+## 2026-12-03 - Filter and sort voters, addresses and postcodes by place and constituency, 0.0.5
+
+**Request:** Voters can't be sorted or filtered by postcode or constituency, addresses should be filtered and sorted
+by place and constituency, and postcodes by constituency.
+
+**Response:** Added place and constituency filters, part of the name, to voters and addresses, and constituency to
+postcodes. Address and ConPostcode have a constituencyName @Formula so lists sort by it, the address's through
+con_postcodes, a view of "con-postcodes", as Hibernate qualifies quoted names in formulas with the entity's alias.
+db/indexes.sql became db/extras.sql, with the view. The UI's voters list sorts by name, address, postcode and
+constituency, addresses by place and constituency, postcodes by constituency, and has the new filters. Tested on a
+copy of the kind database. 0.0.4 was built but not deployed, superseded by 0.0.5, deployed to kind and EKS after
+running db/extras.sql on both databases.
+
+**Files modified:** db/extras.sql (was db/indexes.sql), bin/create-tables.sh, bin/load-users.sh, voters-api/pom.xml,
+entity/Address.java, ConPostcode.java, repository/ConstituencyRepository.java, service/AddressService.java,
+VoterService.java, PostcodeService.java, static/js/app.js, voters-cli/voters-cli.py, voters-api/README.md,
+voters-cli/README.md, docs/AI/session_log.md; aws-eks-voters: local-cluster/apps/inputs/apps.yaml,
+target-cluster/apps/inputs/apps.yaml
