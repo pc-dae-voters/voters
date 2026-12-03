@@ -25,7 +25,8 @@ import java.util.Set;
 /**
  * Service for users. List filters: q, part of the username, and citizenId. Giving a user roles needs the GRANT role in
  * the users scope, and taking them away the REVOKE role, nationally for national roles, or in the constituency for a
- * constituency's roles. setContext only changes a user's roles, so it needs GRANT or REVOKE, but not UPDATE.
+ * constituency's roles. Users can only grant roles they hold themselves, in that scope and constituency, or nationally.
+ * setContext only changes a user's roles, so it needs GRANT or REVOKE, but not UPDATE.
  * <p>
  * Citizens' users are added and removed by UserSync, deleting a living adult citizen's user only lasts until the next
  * sync.
@@ -98,7 +99,8 @@ public class UserService extends CrudService<User, UserDto, Integer> {
     }
 
     /**
-     * Checks the signed in user can give the roles that are added and take away the ones that are removed.
+     * Checks the signed in user can give the roles that are added, which they must hold themselves, and take away the
+     * ones that are removed.
      */
     private void checkGrants(Grants before, Grants after) {
         VoterPrincipal user = AccessControl.requireUser();
@@ -109,21 +111,29 @@ public class UserService extends CrudService<User, UserDto, Integer> {
         for (String scope : scopes) {
             Grants.ScopeGrant was = before.scope(scope);
             Grants.ScopeGrant now = after.scope(scope);
-            check(grant, revoke, scope, null, was.national(), now.national());
+            check(user, grant, revoke, scope, null, was.national(), now.national());
             Set<Integer> constituencies = new HashSet<>(was.constituencies().keySet());
             constituencies.addAll(now.constituencies().keySet());
             for (Integer constituency : constituencies) {
-                check(grant, revoke, scope, constituency, was.constituencies().getOrDefault(constituency, Set.of()),
+                check(user, grant, revoke, scope, constituency, was.constituencies().getOrDefault(constituency, Set.of()),
                         now.constituencies().getOrDefault(constituency, Set.of()));
             }
         }
     }
 
-    private static void check(Access grant, Access revoke, String scope, Integer constituency, Set<Integer> was,
-                              Set<Integer> now) {
+    private void check(VoterPrincipal user, Access grant, Access revoke, String scope, Integer constituency,
+                       Set<Integer> was, Set<Integer> now) {
         String where = constituency == null ? "nationally" : "in constituency " + constituency;
-        if (!was.containsAll(now) && !allows(grant, constituency)) {
+        Set<Integer> added = new HashSet<>(now);
+        added.removeAll(was);
+        if (!added.isEmpty() && !allows(grant, constituency)) {
             throw new AccessDeniedException("You can't grant roles in the " + scope + " scope " + where);
+        }
+        for (Integer role : added) {
+            if (!accessControl.holds(user, scope, constituency, Set.of(role))) {
+                throw new AccessDeniedException("You can't grant " + accessControl.roleName(role) + " in the " + scope
+                        + " scope " + where + ", you don't have it yourself");
+            }
         }
         if (!now.containsAll(was) && !allows(revoke, constituency)) {
             throw new AccessDeniedException("You can't revoke roles in the " + scope + " scope " + where);

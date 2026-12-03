@@ -86,6 +86,13 @@ function build_data_subset() {
     echo "Creating the data subset, ${ADDRESS_FILES} address files and one in ${NAMES_SAMPLE} GB names"
     mkdir -p "${SUBSET}/addresses" "${SUBSET}/names/data"
     cp "${DATA_FOLDER}/parl_constituencies_2025.csv" "${SUBSET}/"
+    # The known test people, see db/load-test-people.py, their postcodes are added to the subset's
+    : > "${SUBSET}/test-people-postcodes.csv"
+    if [[ -f "${DATA_FOLDER}/test-people.json" ]]; then
+        cp "${DATA_FOLDER}/test-people.json" "${SUBSET}/"
+        python3 -c 'import json, sys; [print("x," + a["postcode"]) for a in json.load(open(sys.argv[1]))["addresses"].values()]' \
+            "${DATA_FOLDER}/test-people.json" > "${SUBSET}/test-people-postcodes.csv"
+    fi
     for ((i = 1; i <= ADDRESS_FILES; i++)); do
         cp "${DATA_FOLDER}/addresses/addresses-${i}.csv" "${SUBSET}/addresses/"
     done
@@ -93,7 +100,8 @@ function build_data_subset() {
     postcodes_file="${DATA_FOLDER}/postcodes_with_con.csv"
     awk -F, -v postcodes_file="${postcodes_file}" \
         'FILENAME != postcodes_file { sub(/\r$/, ""); postcodes[$NF] = 1; next } FNR == 1 || $1 in postcodes' \
-        "${SUBSET}"/addresses/*.csv "${postcodes_file}" > "${SUBSET}/postcodes_with_con.csv"
+        "${SUBSET}"/addresses/*.csv "${SUBSET}"/test-people-postcodes.csv "${postcodes_file}" > "${SUBSET}/postcodes_with_con.csv"
+    rm -f "${SUBSET}/test-people-postcodes.csv"
     awk -v n="${NAMES_SAMPLE}" 'NR % n == 1' "${DATA_FOLDER}/names/data/GB.csv" > "${SUBSET}/names/data/GB.csv"
 }
 

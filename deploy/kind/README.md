@@ -63,15 +63,16 @@ Add `voters.kubernetes.local.internal` to `/etc/hosts`, see the cluster reposito
 ./voters-cli/voters-cli.py --url https://voters.kubernetes.local.internal --ca-cert <cluster repository>/resources/CA.cer stats
 ```
 
-Sign in as `admin` with the `voters-db` secret's `ADMIN_PASSWORD`, if it has one, otherwise with the random password the API logs when it first starts, `kubectl logs -n voters deploy/voters-api | grep 'administrator user'`, or as a citizen, with their citizen id and `password-<citizen id>`.
+Sign in as `admin` with the `voters-db` secret's `ADMIN_PASSWORD`, if it has one, otherwise with the random password the API logs when it first starts, `kubectl logs -n voters deploy/voters-api | grep 'administrator user'`, or as `paul.carlton`, a test administrator, or a citizen, with their citizen id, both with the password `password-<citizen id>`, see [docs/spec/access-control.md](../../docs/spec/access-control.md#test-people). The loader prints the test people's citizen ids, `kubectl logs -n voters job/voters-loader`.
 
-A database initialised before access control was added doesn't have its tables, add them, and the citizens' users, without reloading the data:
+A database initialised before access control was added doesn't have its tables. Add them, the test people and the citizens' users, without reloading the data, using `bin/load-users.sh` through a port forward, with the `voters-db` secret's password:
 
 ```bash
-for f in roles scopes users auth-keys; do
-  kubectl exec -i -n voters voters-db-0 -- psql -U voters -d voters -v ON_ERROR_STOP=1 < db/${f}.sql
-done
-kubectl exec -n voters voters-db-0 -- psql -U voters -d voters -c 'SELECT * FROM sync_citizen_users()'
+kubectl port-forward -n voters voters-db-0 15432:5432 &
+PGHOST=localhost PGPORT=15432 PGDATABASE=voters PGUSER=voters \
+  PGPASSWORD="$(kubectl get secret -n voters voters-db -o jsonpath='{.data.PGPASSWORD}' | base64 -d)" \
+  DATA_DIR=../data ./bin/load-users.sh
+kill %1
 kubectl rollout restart -n voters deploy/voters-api
 ```
 

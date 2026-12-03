@@ -29,6 +29,9 @@ function usage() {
     echo "  --data-folder <path>  The data folder to upload, default ../data"
     echo "  --skip-data-upload    Skip the data upload step."
     echo "  --skip-data-load      Skip the data loading step."
+    echo "  --users-only          Don't reload the data, only upload test-people.json and add the access control"
+    echo "                        tables, if they don't exist, the test people and the citizens' users, see"
+    echo "                        bin/load-users.sh. The data upload only sends new or changed files anyway"
     echo "  --timeout <duration>  How long to wait for each part of the infrastructure, default 60m"
     echo "  --debug               Enable debug mode (set -x)."
     exit 1
@@ -58,6 +61,7 @@ function mgr_ssh() {
 # --- Argument Parsing ---
 SKIP_DATA_UPLOAD=false
 SKIP_DATA_LOAD=false
+USERS_ONLY=false
 DATA_FOLDER="../data"
 TIMEOUT="60m"
 
@@ -76,6 +80,10 @@ while [[ $# -gt 0 ]]; do
             ;;
         --skip-data-load)
             SKIP_DATA_LOAD=true
+            shift
+            ;;
+        --users-only)
+            USERS_ONLY=true
             shift
             ;;
         --timeout)
@@ -161,7 +169,19 @@ mgr_ssh "mountpoint -q /data" || { log_error "The data volume is not mounted at 
 log_success "Manager instance set up, data volume mounted at /data"
 
 # --- Data ---
-if [[ "${SKIP_DATA_UPLOAD}" == "false" ]]; then
+if [[ "${USERS_ONLY}" == "true" ]]; then
+    log_step "Step 4: Uploading the test people and adding the users"
+    if [[ "${SKIP_DATA_UPLOAD}" == "false" ]]; then
+        ./bin/upload-data.sh --data-folder "${DATA_FOLDER}" --update test-people.json
+    fi
+    mgr_ssh "cd /home/ec2-user/pc-dae-voters && git pull --quiet"
+    if ! mgr_ssh "cd /home/ec2-user/pc-dae-voters && ./bin/load-users.sh"; then
+        log_error "Adding the users failed. Check the output above. Aborting."
+        exit 1
+    fi
+    log_success "Users added"
+    SKIP_DATA_LOAD=true
+elif [[ "${SKIP_DATA_UPLOAD}" == "false" ]]; then
     log_step "Step 4: Uploading data files"
     ./bin/upload-data.sh --data-folder "${DATA_FOLDER}"
     log_success "Data files uploaded"
@@ -182,7 +202,7 @@ if [[ "${SKIP_DATA_LOAD}" == "false" ]]; then
     fi
     log_success "Data loaded into the database"
 else
-    log_warning "Skipping data load (--skip-data-load specified)"
+    log_warning "Skipping data load (--skip-data-load or --users-only specified)"
 fi
 
 # --- Final Summary ---

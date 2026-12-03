@@ -119,7 +119,7 @@ Other service methods are annotated with `@AccessChecked`, e.g. `CitizenService.
 
 ### Granting and revoking
 
-Giving a user roles needs the `GRANT` role in the `users` scope, and taking them away `REVOKE`, nationally for national roles, or in the constituency for a constituency's roles. A user can only see, and so change, the users domiciled where they have access. `PUT /api/users/{id}/context` changes only a user's roles, so it needs `GRANT` or `REVOKE`, `PUT /api/users/{id}` needs `UPDATE` too.
+Giving a user roles needs the `GRANT` role in the `users` scope, and taking them away `REVOKE`, nationally for national roles, or in the constituency for a constituency's roles. Users can only grant roles they hold themselves, in the same scope, nationally, or in the constituency, where their national roles apply unless they have roles for that constituency. A role is held if the user's roles there allow all its operations, e.g. holding `ADMIN` lets them grant `UPDATE`. A user can only see, and so change, the users domiciled where they have access. `PUT /api/users/{id}/context` changes only a user's roles, so it needs `GRANT` or `REVOKE`, `PUT /api/users/{id}` needs `UPDATE` too.
 
 ## Tokens
 
@@ -131,22 +131,33 @@ Giving a user roles needs the `GRANT` role in the `users` scope, and taking them
 ## Passwords
 
 - Passwords are bcrypt hashes. `sync_citizen_users` hashes citizens' initial passwords with cost 4, so loading large populations is quick, and the API rehashes a password with cost 10 when its user signs in.
-- The `admin` user is added when the API starts, if it doesn't exist, with `ADMIN` nationally in every scope and `GRANT` and `REVOKE` in `users`. Its password is `VOTERS_ADMIN_PASSWORD`, or a random password, which is logged.
+- The `admin` user is added when the API starts, if it doesn't exist, and given every role nationally in every scope on every start, so it has new scopes and roles too. Its password is `VOTERS_ADMIN_PASSWORD`, or a random password, which is logged, and is only set when it's added.
 
 ## Keeping users in step with citizens
 
 `sync_citizen_users` adds users for living citizens aged 18 or over and removes the users of citizens who have died, or are under 18. It runs:
 
-- in `bin/load-data.sh`, as `db/load-users.py`
+- in `bin/load-data.sh` and `bin/load-users.sh`, as `db/load-users.py`
 - when a citizen or birth record is created or changed, for that citizen
 - daily at 02:30, for citizens who have turned 18
 
 Citizens without a birth record aren't added, as their age is unknown. Deleting a living adult citizen's user only lasts until the next sync.
 
+## Test people
+
+`db/load-test-people.py` adds the known people in the data folder's `test-people.json` to every load, run by `bin/load-data.sh` and `bin/load-users.sh`, with their addresses, birth records, marriage, voter registrations and users. It keeps people who already exist, found by their name and date of birth, so it can be run again, e.g. after editing the file.
+
+| Person | Username | Born | Address | Roles |
+| --- | --- | --- | --- | --- |
+| Paul Carlton | `paul.carlton` | 13 May 1961, Gillingham | 11 Wyndham Road, Salisbury, SP1 3AA | Every role nationally in every scope |
+| Paula Carlton | `paula.carlton` | 17 July 1963, Salisbury | 11 Wyndham Road, Salisbury, SP1 3AA | Citizen |
+| Olivia Carlton, Paul and Paula's daughter | `olivia.carlton` | 11 November 1994, Salisbury | 30 Kempster Close, Abingdon, OX14 3UU | Citizen |
+
+Their password is `password-<citizen id>`, which the loader prints, until they change it. Paul and Paula are married, the file gives the date as 6 June 1992. Their voter registrations are from their 18th birthdays.
+
 ## Known limitations
 
 - The initial passwords, `password-<citizen id>`, are predictable, as the design asks. Real use needs citizens to change them, or a different way of issuing them.
 - There's no limit on sign in attempts.
-- Granting roles isn't limited to roles the granter has themselves.
 - The access restrictions are subqueries on voters, births and addresses. They were tested on the kind cluster's data subset, about 1,200 citizens, and haven't been measured on a full population.
 - Tokens are kept in the browser's `localStorage`, so a script injected into the web UI could read them.

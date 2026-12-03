@@ -80,6 +80,8 @@ run_python_loader "load-address-places.py" --input-folder "$ADDRESSES_FOLDER"
 run_python_loader "load-addresses.py" --input-folder "$ADDRESSES_FOLDER"
 run_python_loader "load-synthetic-people.py" --num-people "$NUM_PEOPLE" --random-seed "$RANDOM_SEED"
 run_python_loader "load-voters.py" --num-people "$NUM_PEOPLE" --random-seed "$RANDOM_SEED"
+# The known test people, always loaded, before the citizens' users so theirs keep their usernames
+run_python_loader "load-test-people.py" --people-file "${DATA_DIR}/test-people.json"
 run_python_loader "load-users.py"
 
 echo "Data loading process completed." 

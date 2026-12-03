@@ -132,6 +132,33 @@ public class AccessControl {
     }
 
     /**
+     * Whether the user's own roles in the scope, in the constituency, or nationally if it's null, allow every
+     * operation the roles allow, so they can grant them. A constituency's roles are the user's national roles unless
+     * they have roles for that constituency.
+     */
+    public boolean holds(VoterPrincipal user, String scope, Integer constituency, Set<Integer> roleIds) {
+        Grants.ScopeGrant grant = user.grants().scope(scope);
+        Set<Integer> own = new HashSet<>(constituency == null ? grant.national()
+                : grant.constituencies().getOrDefault(constituency, grant.national()));
+        if (constituency == null || !grant.constituencies().containsKey(constituency)) {
+            scopes().stream().filter(s -> s.getName().equals(scope) && s.getDefaultRoleId() != null)
+                    .forEach(s -> own.add(s.getDefaultRoleId()));
+        }
+        return permissionsOf(own).containsAll(permissionsOf(roleIds));
+    }
+
+    private Set<String> permissionsOf(Set<Integer> roleIds) {
+        Map<Integer, Role> roles = tables().roles();
+        return roleIds.stream().map(roles::get).filter(Objects::nonNull)
+                .flatMap(r -> Arrays.stream(r.getPermissions())).collect(Collectors.toSet());
+    }
+
+    public String roleName(Integer roleId) {
+        Role role = tables().roles().get(roleId);
+        return role != null ? role.getName() : String.valueOf(roleId);
+    }
+
+    /**
      * The user's access to a resource's records for the operation.
      */
     public Access access(VoterPrincipal user, String resource, Operation operation) {

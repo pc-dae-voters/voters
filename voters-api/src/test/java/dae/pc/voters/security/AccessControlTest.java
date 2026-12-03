@@ -120,6 +120,22 @@ class AccessControlTest {
     }
 
     @Test
+    void usersHoldTheirRolesAndTheRolesTheyInclude() throws Exception {
+        VoterPrincipal manager = user(null, """
+                {"scopes": {"voters": {"national": "READ", "constituencies": [{"id": 2, "role": "ADMIN"}]}}}""");
+        assertThat(accessControl.holds(manager, "voters", 2, Set.of(5))).isTrue();
+        // ADMIN includes UPDATE's permissions
+        assertThat(accessControl.holds(manager, "voters", 2, Set.of(2))).isTrue();
+        // The national role applies to constituencies without their own roles
+        assertThat(accessControl.holds(manager, "voters", 3, Set.of(1))).isTrue();
+        assertThat(accessControl.holds(manager, "voters", 3, Set.of(2))).isFalse();
+        assertThat(accessControl.holds(manager, "voters", null, Set.of(5))).isFalse();
+        assertThat(accessControl.holds(manager, "registrars", 2, Set.of(1))).isFalse();
+        // The reference scope's default role
+        assertThat(accessControl.holds(manager, "reference", null, Set.of(1))).isTrue();
+    }
+
+    @Test
     void contextsAreChecked() {
         assertThatThrownBy(() -> user(null, "{\"scopes\": {\"pets\": {\"national\": 1}}}"))
                 .isInstanceOf(BadRequestException.class).hasMessageContaining("Unknown scope pets");

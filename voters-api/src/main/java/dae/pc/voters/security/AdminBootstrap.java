@@ -1,5 +1,6 @@
 package dae.pc.voters.security;
 
+import dae.pc.voters.entity.Role;
 import dae.pc.voters.entity.Scope;
 import dae.pc.voters.entity.User;
 import dae.pc.voters.repository.UserRepository;
@@ -15,13 +16,14 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.security.SecureRandom;
 import java.util.Base64;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 /**
- * Adds the administrator, voters.security.admin-username, default admin, if there isn't a user with that name, with
- * the ADMIN role nationally in every scope, and the GRANT and REVOKE roles in the users scope. Its password is
+ * Adds the administrator, voters.security.admin-username, default admin, if there isn't a user with that name, and
+ * gives it every role nationally in every scope, on every start, so it has new scopes and roles too. Its password is
  * VOTERS_ADMIN_PASSWORD, or, if that isn't set, a random password, which is logged. The password is only set when the
  * administrator is added.
  */
@@ -60,17 +62,24 @@ public class AdminBootstrap implements ApplicationRunner {
     }
 
     private void addAdmin() {
-        if (userRepository.findByUsername(username).isPresent()) {
-            return;
-        }
+        List<String> roles = accessControl.roles().stream().sorted(Comparator.comparing(Role::getId))
+                .map(Role::getName).toList();
         Map<String, Object> scopes = new LinkedHashMap<>();
         for (Scope scope : accessControl.scopes()) {
-            scopes.put(scope.getName(), Map.of("national",
-                    scope.getName().equals("users") ? List.of("ADMIN", "GRANT", "REVOKE") : List.of("ADMIN")));
+            scopes.put(scope.getName(), Map.of("national", roles));
         }
         Map<String, Object> context = new LinkedHashMap<>();
         context.put("scopes", scopes);
         accessControl.parse(context);
+
+        User existing = userRepository.findByUsername(username).orElse(null);
+        if (existing != null) {
+            if (!context.equals(existing.getContext())) {
+                existing.setContext(context);
+                log.info("Gave the administrator user {} every role nationally in every scope", username);
+            }
+            return;
+        }
 
         String adminPassword = password;
         if (adminPassword.isBlank()) {

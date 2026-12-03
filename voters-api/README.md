@@ -61,11 +61,10 @@ Access control:
 | `VOTERS_TOKEN_TTL` | `PT8H` | How long tokens are valid for, an ISO 8601 duration |
 | `VOTERS_MAX_TOKEN_TTL` | `P30D` | The longest a sign in can ask for |
 
-The database needs the `roles`, `scopes`, `users` and `auth_keys` tables, which `bin/create-tables.sh` creates, and `db/load-users.py`, run by `bin/load-data.sh`, adds the citizens' users. To add them to a database that's already loaded, without dropping its data:
+The database needs the `roles`, `scopes`, `users` and `auth_keys` tables, which `bin/create-tables.sh` creates. `bin/load-data.sh` adds the test people, see [docs/spec/access-control.md](../docs/spec/access-control.md#test-people), and the citizens' users. To add them to a database that's already loaded, without reloading its data, `bin/load-users.sh` creates the tables, if they don't exist, and loads the test people, from `DATA_DIR/test-people.json`, default `/data`, and the users:
 
 ```bash
-./bin/create-tables.sh --tables roles,scopes,users,auth-keys --no-dependencies
-python3 db/load-users.py
+DATA_DIR=../data ./bin/load-users.sh
 ```
 
 If `VOTERS_ADMIN_PASSWORD` isn't set, the administrator's password is in the API's log when it first starts:
@@ -101,6 +100,7 @@ Every request to `/api/**` needs a bearer token, except signing in. Sign in with
 | Who | Username | Password |
 | --- | --- | --- |
 | Administrator | `admin` | `VOTERS_ADMIN_PASSWORD`, see [Configuration](#configuration) |
+| Test administrator, Paul Carlton | `paul.carlton` | `password-<citizen id>`, see [the test people](../docs/spec/access-control.md#test-people) |
 | Citizen aged 18 or over | Their citizen id, e.g. `115` | `password-<citizen id>`, e.g. `password-115`, until they change it |
 
 | Method and path | Does |
@@ -116,7 +116,8 @@ What a user can do:
 
 - **Citizens** can read their own, and their children under 18's, citizen record, birth record, marriages, voter registration and address, and the reference data, i.e. constituencies, countries, places, names and citizen statuses.
 - **Staff** have roles, `READ`, `UPDATE`, `CREATE`, `DELETE`, `ADMIN`, `GRANT` or `REVOKE`, in scopes, `voters`, `registrars`, `locations`, `citizens` or `users`, nationally or per constituency, set in their user's `context`, e.g. `{"scopes": {"voters": {"national": "READ", "constituencies": [{"id": 218, "role": "ADMIN"}]}}}`.
-- The **administrator** has `ADMIN` nationally in every scope, and `GRANT` and `REVOKE` in `users`.
+- The **administrator**, and Paul Carlton, have every role nationally in every scope.
+- Users with `GRANT` can only grant roles they hold themselves.
 
 Lists only return the records you can read, and `/api/statistics` only counts them. See [docs/spec/access-control.md](../docs/spec/access-control.md) for the scopes, which records are in which constituency, and how access is checked.
 

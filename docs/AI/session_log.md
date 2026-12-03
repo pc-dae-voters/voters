@@ -136,3 +136,27 @@ StatisticsService.java, entity/User, Role, Scope, AuthKey, repositories, dto/* (
 src/test/java/dae/pc/voters/security/* (new), static/index.html, js/app.js, css/app.css, voters-cli/voters-cli.py,
 deploy/api/voters-api.yaml, docs/spec/access-control.md (new), README.md, voters-api/README.md, voters-cli/README.md,
 deploy/kind/README.md, CLAUDE.md, docs/AI/session_log.md
+
+## 2026-12-03 - Grants limited to held roles, test people, admin roles, loading users into a loaded database
+
+**Request:** Users shouldn't be able to grant roles they don't hold. Can load-users.py be run without reloading, as
+the data is already on the manager VM's volume? Push the changes and say who the admin user is. Add test people,
+Paul Carlton, Paula Carlton and their daughter Olivia, with their addresses, births and marriage, to the data files,
+always loaded, and make Paul and admin have every role nationally in every scope.
+
+**Response:** Granting a role now needs the granter to hold its operations in that scope, nationally or in the
+constituency (AccessControl.holds). The admin user is given every role nationally in every scope on each start. Added
+../data/test-people.json and db/load-test-people.py, which is idempotent, keeping existing people found by name and
+date of birth, adds places, addresses, missing postcode mappings, births with parents, the marriage, voter
+registrations and users with known usernames, paul.carlton an administrator. load-data.sh runs it before
+load-users.py; bin/load-users.sh adds the access tables if missing and runs both, without reloading data, and
+setup-aws.sh --users-only uploads test-people.json and runs it on the manager VM. build-images.sh adds the test
+people and their postcodes to the kind data subset. Assumed the 1992-06-06 marriage date, Paula's birth surname as
+Carlton, Olivia born in Salisbury, and OX14 3UU for OX1 43UU. Tested on a copy of the kind database: the loads, a
+second idempotent run, the admin's roles being updated on start, Paul signing in, and the grant limit. Committed and
+pushed to feature/voters-api-crud-ui-cli.
+
+**Files modified:** db/load-test-people.py, bin/load-users.sh (new), bin/load-data.sh, bin/setup-aws.sh,
+bin/build-images.sh, voters-api security/AccessControl.java, AdminBootstrap.java, service/UserService.java,
+AccessControlTest.java, docs/spec/access-control.md, README.md, voters-api/README.md, voters-cli/README.md,
+deploy/kind/README.md, docs/AI/session_log.md; ../data/test-people.json (outside the repository)

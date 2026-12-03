@@ -200,11 +200,12 @@ The `voters-api` image is on Docker Hub, `docker.io/paulcarltondae/voters-api`, 
 
 The `deploy/api` folder has the API's manifests, used by `deploy/eks` and `deploy/kind`.
 
-Users must sign in, the administrator, `admin`, with the `voters-db` secret's `ADMIN_PASSWORD`, if the app's secret in `apps.yaml` has it, otherwise with the random password the API logs when it first starts, `kubectl logs -n voters deploy/voters-api | grep 'administrator user'`. A database loaded before access control was added needs its tables, run on the manager VM, from `voters/`:
+Users must sign in, the administrator, `admin`, with the `voters-db` secret's `ADMIN_PASSWORD`, if the app's secret in `apps.yaml` has it, otherwise with the random password the API logs when it first starts, `kubectl logs -n voters deploy/voters-api | grep 'administrator user'`. Paul Carlton, `paul.carlton`, a test person in the data folder's `test-people.json`, is also an administrator, see [docs/spec/access-control.md](docs/spec/access-control.md#test-people).
+
+A database loaded before access control was added needs its tables, the test people and the citizens' users. `--users-only` adds them without reloading the data, it uploads `test-people.json`, then runs `bin/load-users.sh` on the manager VM, which keeps what's already there, so it can be run again:
 
 ```bash
-./bin/create-tables.sh --tables roles,scopes,users,auth-keys --no-dependencies
-python3 db/load-users.py
+./bin/setup-aws.sh --users-only
 ```
 
 Use the API from the command line with [voters-cli](voters-cli/README.md) or [curl](voters-api/README.md#using-the-api-with-curl), with the cluster repository's `resources/CA.cer` to verify the certificate:

@@ -197,7 +197,7 @@ The citizen status codes are `A` Active, `B` British Citizen, `N` Naturalized an
 
 ### Users and their roles
 
-Staff have roles, `READ`, `UPDATE`, `CREATE`, `DELETE`, `ADMIN`, `GRANT` or `REVOKE`, in scopes, `voters`, `registrars`, `locations`, `citizens` or `users`, nationally or per constituency, see [docs/spec/access-control.md](../docs/spec/access-control.md). `grant` and `revoke` need the `GRANT` and `REVOKE` roles in the `users` scope, where you're giving or taking away the role.
+Staff have roles, `READ`, `UPDATE`, `CREATE`, `DELETE`, `ADMIN`, `GRANT` or `REVOKE`, in scopes, `voters`, `registrars`, `locations`, `citizens` or `users`, nationally or per constituency, see [docs/spec/access-control.md](../docs/spec/access-control.md). `grant` and `revoke` need the `GRANT` and `REVOKE` roles in the `users` scope, where you're giving or taking away the role, and you can only grant roles you hold yourself there.
 
 ```bash
 voters-cli access                                         # the scopes and roles
