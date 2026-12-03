@@ -207,3 +207,19 @@ Built and pushed the 0.0.3 images.
 **Files modified:** voters-api security/AdminBootstrap.java, AuthService.java, service/UserService.java, pom.xml,
 deploy/api/voters-api.yaml, bin/build-run.sh, CLAUDE.md, voters-api/README.md, docs/spec/access-control.md,
 docs/AI/session_log.md; aws-eks-voters: local-cluster/apps/inputs/apps.yaml, target-cluster/apps/inputs/apps.yaml
+
+## 2026-12-03 - Versioned UI script URLs, sorting citizens by birth date, indexes, 0.0.4
+
+**Request:** Make the web UI load the new script after an upgrade, and let citizens be sorted by the Born column.
+
+**Response:** Maven filters static/index.html so its script and stylesheet URLs have the version, e.g.
+js/app.js?v=0.0.4, so browsers that cached an old script load the new one. Citizen's birthDate is a Hibernate
+@Formula from its birth record, so lists sort and page by it, and CitizenService uses it rather than a query per row.
+Added db/indexes.sql, on births' citizen, father and mother, voters' address, marriages' partners and addresses'
+postcode, used by the birth date sort and the access control lookups, run by create-tables.sh and load-users.sh.
+Tested on a copy of the kind database. Built and pushed the 0.0.4 images, deployed them to kind and EKS and added
+the indexes to both databases.
+
+**Files modified:** db/indexes.sql (new), bin/create-tables.sh, bin/load-users.sh, voters-api/pom.xml,
+entity/Citizen.java, service/CitizenService.java, static/index.html, static/js/app.js, docs/AI/session_log.md;
+aws-eks-voters: local-cluster/apps/inputs/apps.yaml, target-cluster/apps/inputs/apps.yaml

@@ -52,7 +52,7 @@ const RESOURCES = {
       col('surname', 'Surname', { sort: 'surname.name' }),
       col('gender', 'Gender', { sort: 'gender' }),
       col('statusDescription', 'Status'),
-      col('birthDate', 'Born'),
+      col('birthDate', 'Born', { sort: 'birthDate' }),
       col('died', 'Died', { sort: 'died' }),
       col('voterId', 'Voter', { link: link('voters', 'voterId') }),
     ],

@@ -11,7 +11,7 @@
     </parent>
     
     <artifactId>voters-api</artifactId>
-    <version>0.0.3</version>
+    <version>0.0.4</version>
     <packaging>jar</packaging>
     
     <name>Voters API</name>
@@ -107,6 +107,24 @@
     </dependencies>
     
     <build>
+        <!-- index.html's script and stylesheet URLs have the version, so browsers load the new ones after an upgrade,
+             even if they cached the old ones -->
+        <resources>
+            <resource>
+                <directory>src/main/resources</directory>
+                <filtering>true</filtering>
+                <includes>
+                    <include>static/index.html</include>
+                </includes>
+            </resource>
+            <resource>
+                <directory>src/main/resources</directory>
+                <filtering>false</filtering>
+                <excludes>
+                    <exclude>static/index.html</exclude>
+                </excludes>
+            </resource>
+        </resources>
         <plugins>
             <!-- Spring binds @PathVariable and @RequestParam by parameter name, the Spring Boot parent pom sets
                  parameters but this project imports its dependencies instead -->

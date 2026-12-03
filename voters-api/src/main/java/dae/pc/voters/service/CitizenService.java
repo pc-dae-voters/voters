@@ -1,10 +1,8 @@
 package dae.pc.voters.service;
 
 import dae.pc.voters.dto.CitizenDto;
-import dae.pc.voters.entity.Birth;
 import dae.pc.voters.entity.Citizen;
 import dae.pc.voters.entity.Voter;
-import dae.pc.voters.repository.BirthRepository;
 import dae.pc.voters.repository.CitizenRepository;
 import dae.pc.voters.repository.CitizenStatusRepository;
 import dae.pc.voters.repository.VoterRepository;
@@ -27,18 +25,15 @@ import java.util.Set;
 public class CitizenService extends CrudService<Citizen, CitizenDto, Integer> {
 
     private final CitizenStatusRepository statusRepository;
-    private final BirthRepository birthRepository;
     private final VoterRepository voterRepository;
     private final Names names;
     private final UserSync userSync;
 
     @Autowired
     public CitizenService(CitizenRepository repository, CitizenStatusRepository statusRepository,
-                          BirthRepository birthRepository, VoterRepository voterRepository, Names names,
-                          UserSync userSync) {
+                          VoterRepository voterRepository, Names names, UserSync userSync) {
         super(repository, "Citizen", "citizens");
         this.statusRepository = statusRepository;
-        this.birthRepository = birthRepository;
         this.voterRepository = voterRepository;
         this.names = names;
         this.userSync = userSync;
@@ -49,8 +44,6 @@ public class CitizenService extends CrudService<Citizen, CitizenDto, Integer> {
         var status = c.getStatus();
         var first = c.getFirstName();
         var last = c.getSurname();
-        LocalDate birthDate = c.getId() == null ? null
-                : birthRepository.findFirstByCitizenId(c.getId()).map(Birth::getDate).orElse(null);
         Long voterId = c.getId() == null ? null
                 : voterRepository.findByCitizenId(c.getId()).map(Voter::getId).orElse(null);
         return new CitizenDto(c.getId(),
@@ -59,7 +52,7 @@ public class CitizenService extends CrudService<Citizen, CitizenDto, Integer> {
                 status != null ? status.getDescription() : null,
                 first != null ? first.getId() : null, first != null ? first.getName() : null,
                 last != null ? last.getId() : null, last != null ? last.getName() : null,
-                c.getGender(), c.getDied(), birthDate, voterId);
+                c.getGender(), c.getDied(), c.getBirthDate(), voterId);
     }
 
     @Override

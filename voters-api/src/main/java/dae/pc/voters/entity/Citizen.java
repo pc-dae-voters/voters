@@ -1,6 +1,8 @@
 package dae.pc.voters.entity;
 
 import jakarta.persistence.*;
+import org.hibernate.annotations.Formula;
+
 import java.time.LocalDate;
 
 /**
@@ -34,6 +36,10 @@ public class Citizen {
     @Column(name = "died")
     private LocalDate died;
 
+    // Read-only, from the citizen's birth record, so lists can be sorted by it
+    @Formula("(SELECT min(b.date) FROM births b WHERE b.citizen_id = id)")
+    private LocalDate birthDate;
+
     public Citizen() {}
 
     public Integer getId() { return id; }
@@ -53,6 +59,8 @@ public class Citizen {
 
     public LocalDate getDied() { return died; }
     public void setDied(LocalDate died) { this.died = died; }
+
+    public LocalDate getBirthDate() { return birthDate; }
 
     public String getFullName() {
         String first = firstName != null ? firstName.getName() : null;
