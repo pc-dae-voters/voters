@@ -73,19 +73,21 @@ done
 
 # The data subset in the voters-loader image, the loaders insert a row at a time, so the full data takes hours to load
 function build_data_subset() {
-    for file in parl_constituencies_2025.csv postcodes_with_con.csv names/data/GB.csv addresses/addresses-1.csv; do
+    for file in parl_constituencies_2025.csv postcodes_with_con.csv 2024-results-by-constituency.csv names/data/GB.csv \
+        addresses/addresses-1.csv; do
         if [[ ! -f "${DATA_FOLDER}/${file}" ]]; then
             echo "${DATA_FOLDER}/${file} does not exist, use --data-folder" >&2
             exit 1
         fi
     done
 
-    # The constituency postcodes are only those of the subset's addresses
+    # The constituency postcodes are those of the subset's addresses, plus up to 20 in every constituency, so
+    # db/top-up-constituencies.py can give every constituency voters at real postcodes
     SUBSET="$(mktemp -d)"
     trap 'rm -rf "${SUBSET}"' EXIT
     echo "Creating the data subset, ${ADDRESS_FILES} address files and one in ${NAMES_SAMPLE} GB names"
     mkdir -p "${SUBSET}/addresses" "${SUBSET}/names/data"
-    cp "${DATA_FOLDER}/parl_constituencies_2025.csv" "${SUBSET}/"
+    cp "${DATA_FOLDER}/parl_constituencies_2025.csv" "${DATA_FOLDER}/2024-results-by-constituency.csv" "${SUBSET}/"
     # The known test people, see db/load-test-people.py, their postcodes are added to the subset's
     : > "${SUBSET}/test-people-postcodes.csv"
     if [[ -f "${DATA_FOLDER}/test-people.json" ]]; then
@@ -99,7 +101,7 @@ function build_data_subset() {
     # The postcode is the address files' last field, only the address is quoted
     postcodes_file="${DATA_FOLDER}/postcodes_with_con.csv"
     awk -F, -v postcodes_file="${postcodes_file}" \
-        'FILENAME != postcodes_file { sub(/\r$/, ""); postcodes[$NF] = 1; next } FNR == 1 || $1 in postcodes' \
+        'FILENAME != postcodes_file { sub(/\r$/, ""); postcodes[$NF] = 1; next } FNR == 1 || $1 in postcodes || n[$2]++ < 20' \
         "${SUBSET}"/addresses/*.csv "${SUBSET}"/test-people-postcodes.csv "${postcodes_file}" > "${SUBSET}/postcodes_with_con.csv"
     rm -f "${SUBSET}/test-people-postcodes.csv"
     awk -v n="${NAMES_SAMPLE}" 'NR % n == 1' "${DATA_FOLDER}/names/data/GB.csv" > "${SUBSET}/names/data/GB.csv"

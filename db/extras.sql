@@ -46,3 +46,42 @@ BEGIN
     RETURN QUERY SELECT n_added, n_removed;
 END;
 $$ LANGUAGE plpgsql;
+
+-- Each address's constituency, its constituency_id or, as the loaders leave that unset, its postcode's, the same rule
+-- as the API's Domicile.addressIn
+CREATE INDEX IF NOT EXISTS idx_addresses_constituency_id ON addresses(constituency_id);
+CREATE OR REPLACE VIEW address_constituencies AS
+SELECT a.id AS address_id, COALESCE(a.constituency_id, c.id) AS constituency_id
+FROM addresses a
+LEFT JOIN "con-postcodes" cp ON a.constituency_id IS NULL AND cp.postcode = a.postcode
+LEFT JOIN constituencies c ON c.code = cp.con_code;
+
+-- Each voter's constituency, by their address
+CREATE OR REPLACE VIEW voter_constituencies AS
+SELECT v.id AS voter_id, v.citizen_id, v.address_id, ac.constituency_id, v.registration_date
+FROM voters v
+JOIN address_constituencies ac ON ac.address_id = v.address_id;
+
+-- The members of parliament on a date: for each constituency, the winner of its latest contest whose election was
+-- declared by then, unless they had left a vacancy, by dying or resigning, that wasn't filled by then, see
+-- docs/spec/elections.md. Elections loaded without a declaration time count from their polling day
+CREATE OR REPLACE FUNCTION members_on(d DATE)
+RETURNS TABLE (constituency_id INTEGER, contest_id INTEGER, election_id INTEGER, election_date DATE,
+               candidate_id INTEGER, citizen_id INTEGER, party_code VARCHAR) AS $$
+    SELECT latest.* FROM (
+        SELECT DISTINCT ON (ct.constituency_id)
+               ct.constituency_id, ct.id AS contest_id, e.id AS election_id, e.election_date,
+               c.id AS candidate_id, c.citizen_id, c.party_code
+        FROM contests ct
+        JOIN elections e ON e.id = ct.election_id AND e.status = 'DECLARED'
+             AND COALESCE(e.declared_at::date, e.election_date) <= d
+        JOIN candidates c ON c.id = ct.winner_candidate_id
+        ORDER BY ct.constituency_id, e.election_date DESC, ct.id DESC
+    ) latest
+    WHERE NOT EXISTS (SELECT 1 FROM vacancies v
+                      WHERE v.contest_id = latest.contest_id AND v.vacated_on <= d
+                        AND (v.filled_on IS NULL OR v.filled_on > d));
+$$ LANGUAGE sql STABLE;
+
+-- The members of parliament on the virtual date
+CREATE OR REPLACE VIEW sitting_members AS SELECT * FROM members_on(sim_today());

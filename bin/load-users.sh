@@ -49,8 +49,8 @@ if [[ "$(psql -tAc "SELECT to_regclass('public.users') IS NOT NULL")" != "t" ]];
     "${SCRIPT_DIR}/create-tables.sh" --tables roles,scopes,users,auth-keys --no-dependencies
 fi
 
-# Indexes and views added since the data was loaded, they already exist in a new database
-psql -v ON_ERROR_STOP=1 -q -f "${PROJECT_ROOT}/db/extras.sql"
+# Tables, columns, indexes and views added since the data was loaded, they already exist in a new database
+"${SCRIPT_DIR}/upgrade-db.sh"
 
 python3 "${PROJECT_ROOT}/db/load-test-people.py" --people-file "${DATA_DIR}/test-people.json"
 python3 "${PROJECT_ROOT}/db/load-users.py"

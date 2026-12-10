@@ -185,3 +185,5 @@ infra/aws/mgr-vm/instance-ip.txt
 
 # AWS Credentials
 # ... existing code ...
+
+.claude/settings.local.json

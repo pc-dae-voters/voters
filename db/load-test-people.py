@@ -224,6 +224,13 @@ def load(conn, people_file, rounds):
             for key, spouse in zip(marriage["partners"], reversed(marriage["partners"])):
                 record_surname_change(cursor, people_by_key[key], citizens[key], citizens[spouse], marriage["married"])
 
+        # The simulator never acts for the test people, e.g. votes for them or moves them, see db/sim.sql
+        cursor.execute("SELECT to_regclass('public.sim_excluded_citizens') IS NOT NULL")
+        if cursor.fetchone()[0]:
+            for person in people:
+                cursor.execute("INSERT INTO sim_excluded_citizens (citizen_id, reason) VALUES (%s, 'test person') "
+                               "ON CONFLICT (citizen_id) DO NOTHING", (citizens[person["key"]],))
+
         for person in people:
             citizen = citizens[person["key"]]
             added = add_user(cursor, citizen, person, rounds)

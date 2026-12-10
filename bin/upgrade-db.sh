@@ -40,6 +40,13 @@ export PGOPTIONS="${PGOPTIONS:-} -c client_min_messages=warning"
 # The tables added since the first release, in dependency order: the SQL file and the table it creates
 NEW_TABLES=(
     "sim-clock:sim_clock"
+    "parties:parties"
+    "elections:elections"
+    "contests:contests"
+    "candidates:candidates"
+    "votes:votes"
+    "vacancies:vacancies"
+    "sim:sim_config"
 )
 
 for entry in "${NEW_TABLES[@]}"; do

@@ -26,6 +26,13 @@ declare -A TABLE_DEPENDENCIES=(
     ["sim-clock"]=""
     ["users"]="citizen sim-clock"
     ["auth-keys"]=""
+    ["parties"]=""
+    ["elections"]="sim-clock"
+    ["contests"]="elections constituencies"
+    ["candidates"]="contests parties citizen"
+    ["votes"]="candidates voters"
+    ["vacancies"]="candidates"
+    ["sim"]="elections citizen sim-clock"
 )
 
 function usage() {
@@ -192,6 +199,13 @@ else
         "scopes.sql"
         "users.sql"
         "auth-keys.sql"
+        "parties.sql"
+        "elections.sql"
+        "contests.sql"
+        "candidates.sql"
+        "votes.sql"
+        "vacancies.sql"
+        "sim.sql"
         "extras.sql"
     )
 fi

@@ -41,6 +41,7 @@ CON_POSTCODES_CSV="${DATA_DIR}/postcodes_with_con.csv"
 ADDRESSES_FOLDER="${DATA_DIR}/addresses"
 NAMES_FOLDER="${DATA_DIR}/names/data"
 UK_PLACES_CSV="${DATA_DIR}/uk_places.csv"
+RESULTS_CSV="${DATA_DIR}/2024-results-by-constituency.csv"
 NUM_PEOPLE="${NUM_PEOPLE:-100000}"
 RANDOM_SEED=12345
 
@@ -80,8 +81,13 @@ run_python_loader "load-address-places.py" --input-folder "$ADDRESSES_FOLDER"
 run_python_loader "load-addresses.py" --input-folder "$ADDRESSES_FOLDER"
 run_python_loader "load-synthetic-people.py" --num-people "$NUM_PEOPLE" --random-seed "$RANDOM_SEED"
 run_python_loader "load-voters.py" --num-people "$NUM_PEOPLE" --random-seed "$RANDOM_SEED"
-# The known test people, always loaded, before the citizens' users so theirs keep their usernames
+# The known test people, always loaded, before the citizens' users so theirs keep their usernames, and before the
+# elections' candidates are chosen, as the simulator and loaders leave them alone
 run_python_loader "load-test-people.py" --people-file "${DATA_DIR}/test-people.json"
+# At least 100 voters in every constituency, 1000 for a million or more citizens, then the 2024 general election
+run_python_loader "top-up-constituencies.py" --random-seed "$RANDOM_SEED"
+run_python_loader "load-election-results.py" --results-csv "$RESULTS_CSV" --constituencies-csv "$CONSTITUENCIES_CSV" \
+    --random-seed "$RANDOM_SEED"
 run_python_loader "load-users.py"
 
 echo "Data loading process completed." 

@@ -7,7 +7,8 @@ CREATE TABLE IF NOT EXISTS addresses (
     place_id INTEGER,
     postcode VARCHAR(10),
     constituency_id INTEGER REFERENCES constituencies(id),
-    country_id INTEGER
+    country_id INTEGER,
+    invented BOOLEAN NOT NULL DEFAULT FALSE
 );
 
 -- Add comments to the table and columns
@@ -18,6 +19,7 @@ COMMENT ON COLUMN addresses.place_id IS 'Reference to the place (town/city).';
 COMMENT ON COLUMN addresses.postcode IS 'The postcode.';
 COMMENT ON COLUMN addresses.constituency_id IS 'Reference to the parliamentary constituency.';
 COMMENT ON COLUMN addresses.country_id IS 'Reference to the country.';
+COMMENT ON COLUMN addresses.invented IS 'Made up by a loader or the simulator, e.g. to give a constituency enough voters.';
 
 -- The columns load-addresses.py sets, constituency_id and country_id are NULL, which are never equal, so including them
 -- would not prevent duplicates
