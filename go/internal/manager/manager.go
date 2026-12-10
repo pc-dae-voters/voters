@@ -202,6 +202,18 @@ func (m *Manager) processDay(ctx context.Context, cfg simconfig.Config) (bool, e
 	}
 	day := c.processed.AddDate(0, 0, 1)
 	if day.After(c.today) {
+		// Caught up, so between days: plan the ranges now if there are none, or the worker count or settings changed,
+		// rather than waiting for the next day
+		current, err := readShards(ctx, m.Pool)
+		if err != nil {
+			return false, err
+		}
+		m.mu.Lock()
+		replan := m.replan
+		m.mu.Unlock()
+		if len(current) == 0 || len(current) != WorkerCount(cfg) || replan {
+			return false, m.assign(ctx, cfg)
+		}
 		return false, nil
 	}
 	var outstanding int
