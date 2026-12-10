@@ -258,3 +258,33 @@ lists. Tested on a copy of the kind database and in Chrome. Built 0.0.6, deploye
 PlaceService.java, UserService.java, voters-api/pom.xml, static/js/app.js, voters-cli/voters-cli.py,
 voters-api/README.md, voters-cli/README.md, docs/AI/session_log.md; aws-eks-voters: local-cluster and target-cluster
 apps/inputs/apps.yaml
+
+## 2026-12-10 - Spec and plan for parliamentary elections and the simulator
+
+**Request:** Design the enhancements in docs/spec/design.md, parliamentary elections, the 2024 results, sitting MPs,
+the parliament, voting, a virtual clock and a population simulator, as a spec and implementation plan for approval.
+
+**Response:** Wrote docs/spec/elections.md, the specification, with 11 decisions for approval and recommended options,
+e.g. splitting elections into elections and contests, secret ballots, splitting the results' combined other candidates
+so every majority matches, and running the simulator as a second deployment of the API's image. Wrote
+docs/spec/elections-plan.md, eight phases. Checked the data: all 650 ONS IDs match parl_constituencies_2025.csv's
+gss_code, the Northern Ireland constituencies have no postcodes, 83 constituencies have no addresses, 191 have under
+100, and the results' party columns sum to the valid votes. No code changed.
+
+**Files modified:** docs/spec/elections.md (new), docs/spec/elections-plan.md (new), docs/AI/session_log.md
+
+## 2026-12-10 - Revised elections spec and plan after review
+
+**Request:** Agreed D1 to D6. Simulated voting throughout polling day with a configurable profile, turnout and party
+shares like Electoral Calculus's user poll. A new codebase: a Go election manager StatefulSet with no API, and a
+simulator with a React UI, a Java API server and a Go manager and workers on ranges of constituencies, like
+observability's synthetic prober. Real MP names and public candidate voter records are fine. Vacancies when an MP
+dies, with a by-election on the fourth Thursday and the simulator nominating candidates. No gss_code column. The
+parliament screen was missing.
+
+**Response:** Rewrote docs/spec/elections.md as v0.2: the components, vacancies and by-elections, simulator nominations,
+the sim-manager's ranges, daily tasks and scaling, polling-day voting by an hourly profile, election forecasts, and a
+parliament section with its rules, API and screen. Four decisions are open, D12 to D15. Rewrote
+docs/spec/elections-plan.md as twelve phases, the parliament screen its own phase. No code changed.
+
+**Files modified:** docs/spec/elections.md, docs/spec/elections-plan.md, docs/AI/session_log.md
