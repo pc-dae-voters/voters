@@ -158,7 +158,8 @@ func runWorker(ctx context.Context, listen string, interval time.Duration, shard
 	log.Info("sim worker started", "version", version)
 
 	w := &worker.Worker{Pool: pool, Log: log, Shard: shard, Steps: steps(log), Vote: voter(pool, log)}
-	ticker := time.NewTicker(interval)
+	// Idle workers look for the next day's task four times a tick, so catching up isn't held back
+	ticker := time.NewTicker(max(interval/4, 50*time.Millisecond))
 	defer ticker.Stop()
 	for {
 		res, err := w.Tick(ctx)

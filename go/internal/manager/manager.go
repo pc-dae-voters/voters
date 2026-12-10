@@ -34,6 +34,8 @@ const (
 	Rebalance = 1.25
 	// StaleTask is how long a task can be RUNNING before it's taken to have been lost with its worker
 	StaleTask = 10 * time.Minute
+	// TaskWait is how long a tick waits for the workers to finish a day's tasks
+	TaskWait = 2 * time.Second
 	// DaysPerTick is the most days processed in one tick, so the status stays current while catching up
 	DaysPerTick = 5
 )
@@ -214,13 +216,26 @@ func (m *Manager) processDay(ctx context.Context, cfg simconfig.Config) (bool, e
 		if err := m.createTasks(ctx, cfg, day); err != nil {
 			return false, fmt.Errorf("create tasks for %s: %w", day.Format(time.DateOnly), err)
 		}
-		return false, nil
 	}
-	done, err := m.checkTasks(ctx, day)
-	if err != nil || !done {
-		return false, err
+	// Wait a little for the workers, so catching up isn't held back by the tick
+	deadline := time.Now().Add(TaskWait)
+	for {
+		done, err := m.checkTasks(ctx, day)
+		if err != nil {
+			return false, err
+		}
+		if done {
+			return true, m.finishDay(ctx, day)
+		}
+		if time.Now().After(deadline) {
+			return false, nil
+		}
+		select {
+		case <-ctx.Done():
+			return false, ctx.Err()
+		case <-time.After(50 * time.Millisecond):
+		}
 	}
-	return true, m.finishDay(ctx, day)
 }
 
 // voters counts each constituency's registered voters, in id order.

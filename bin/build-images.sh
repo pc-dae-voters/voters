@@ -24,7 +24,7 @@ function usage() {
     echo "  --address-files <n>    The number of address files in the subset, about 1000 addresses each, default 5" >&2
     echo "  --names-sample <n>     One in <n> of the names in names/data/GB.csv are in the subset, the other countries'" >&2
     echo "                         names aren't, default 200" >&2
-    echo "  --restart              Restart the voters-api deployment, in the voters namespace, to use the new image" >&2
+    echo "  --restart              Restart the workloads that use the built images, in the voters namespace, to use them" >&2
     echo "  --debug                Enable debug mode (set -x)" >&2
     exit 1
 }
@@ -132,7 +132,20 @@ for image in "${images[@]}"; do
 done
 
 if [[ "${RESTART}" == "true" ]]; then
-    # The voters-api deployment pulls its image on every start, voters-db is not restarted, it keeps its data
-    kubectl rollout restart deployment/voters-api -n "${NAMESPACE}"
-    kubectl rollout status deployment/voters-api -n "${NAMESPACE}" --timeout=5m
+    # The workloads pull their images on every start; voters-db is not restarted, it keeps its data, nor the loader Job
+    for image in "${images[@]}"; do
+        case "${image}" in
+            voters-api) workloads=(deployment/voters-api) ;;
+            voters-election-manager) workloads=(statefulset/election-manager) ;;
+            voters-sim-engine) workloads=(deployment/sim-manager statefulset/sim-worker) ;;
+            voters-sim-api) workloads=(deployment/sim-api) ;;
+            *) workloads=() ;;
+        esac
+        for workload in ${workloads[@]+"${workloads[@]}"}; do
+            kubectl rollout restart "${workload}" -n "${NAMESPACE}"
+        done
+        for workload in ${workloads[@]+"${workloads[@]}"}; do
+            kubectl rollout status "${workload}" -n "${NAMESPACE}" --timeout=5m
+        done
+    done
 fi
