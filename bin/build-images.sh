@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-# Build the voters-api, voters-db and voters-loader images and push them to the kind cluster's local registry, or another
+# Build the voters-api, voters-db, voters-loader, voters-election-manager, voters-sim-engine and voters-sim-api images and push them to the kind cluster's local registry, or another
 # registry, e.g. Docker Hub for the EKS cluster
 # Version: 1.2
 # Author: Paul Carlton (mailto:paul.carlton@dae.mn)
@@ -18,7 +18,8 @@ function usage() {
     echo "  --registry <registry>   Registry, default localhost:\${KIND_REGISTRY_PORT:-5001}" >&2
     echo "  --platform <platforms>  Comma separated platforms to build a multi-platform image for, e.g." >&2
     echo "                          linux/amd64,linux/arm64, default this machine's" >&2
-    echo "  --images <images>       Comma separated images to build, default voters-api,voters-db,voters-loader" >&2
+    echo "  --images <images>       Comma separated images to build, default voters-api,voters-db,voters-loader," >&2
+    echo "                          voters-election-manager,voters-sim-engine,voters-sim-api" >&2
     echo "  --data-folder <path>   The data folder the subset is taken from, default ../data" >&2
     echo "  --address-files <n>    The number of address files in the subset, about 1000 addresses each, default 5" >&2
     echo "  --names-sample <n>     One in <n> of the names in names/data/GB.csv are in the subset, the other countries'" >&2
@@ -35,7 +36,7 @@ ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 TAG="$(sed -n '/<artifactId>voters-api<\/artifactId>/{n;s:.*<version>\(.*\)</version>.*:\1:p;}' "${ROOT_DIR}/voters-api/pom.xml")"
 REGISTRY="localhost:${KIND_REGISTRY_PORT:-5001}"
 PLATFORM=""
-IMAGES="voters-api,voters-db,voters-loader"
+IMAGES="voters-api,voters-db,voters-loader,voters-election-manager,voters-sim-engine,voters-sim-api"
 DATA_FOLDER="${ROOT_DIR}/../data"
 ADDRESS_FILES=5
 NAMES_SAMPLE=200
@@ -66,7 +67,7 @@ fi
 IFS=, read -r -a images <<<"${IMAGES}"
 for image in "${images[@]}"; do
     case "${image}" in
-        voters-api|voters-db|voters-loader) ;;
+        voters-api|voters-db|voters-loader|voters-election-manager|voters-sim-engine|voters-sim-api) ;;
         *) echo "Unknown image ${image}" >&2; usage ;;
     esac
 done
@@ -109,8 +110,13 @@ function build_data_subset() {
 
 for image in "${images[@]}"; do
     build_args=()
+    context="${ROOT_DIR}"
     case "${image}" in
         voters-api) dockerfile="voters-api/Dockerfile" ;;
+        voters-election-manager|voters-sim-engine)
+            dockerfile="go/Dockerfile"; context="${ROOT_DIR}/go"
+            build_args=(--build-arg "CMD=${image#voters-}" --build-arg "VERSION=${TAG}") ;;
+        voters-sim-api) dockerfile="simulator/Dockerfile" ;;
         voters-db) dockerfile="db/Dockerfile" ;;
         voters-loader) dockerfile="db/loader.Dockerfile"; build_data_subset; build_args=(--build-context "data=${SUBSET}") ;;
     esac
@@ -118,9 +124,9 @@ for image in "${images[@]}"; do
     if [[ -n "${PLATFORM}" ]]; then
         # A multi-platform image is pushed by the build, it can't be loaded into the local image store
         docker buildx build --platform "${PLATFORM}" --push -f "${ROOT_DIR}/${dockerfile}" ${build_args[@]+"${build_args[@]}"} \
-            -t "${REGISTRY}/${image}:${TAG}" "${ROOT_DIR}"
+            -t "${REGISTRY}/${image}:${TAG}" "${context}"
     else
-        docker build -f "${ROOT_DIR}/${dockerfile}" ${build_args[@]+"${build_args[@]}"} -t "${REGISTRY}/${image}:${TAG}" "${ROOT_DIR}"
+        docker build -f "${ROOT_DIR}/${dockerfile}" ${build_args[@]+"${build_args[@]}"} -t "${REGISTRY}/${image}:${TAG}" "${context}"
         docker push "${REGISTRY}/${image}:${TAG}"
     fi
 done

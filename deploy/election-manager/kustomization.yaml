@@ -1,0 +1,5 @@
+# The election manager, see go/README.md, used by deploy/kind and deploy/eks
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - election-manager.yaml
