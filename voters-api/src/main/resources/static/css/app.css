@@ -354,3 +354,25 @@ svg.hist { display: block; width: 100%; max-width: 1100px; height: auto; }
 .hist-event:hover line, .hist-event:focus line { stroke-opacity: .8; }
 .hist-event:focus circle { fill: var(--accent); }
 .hist-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-bottom: 8px; font-size: 13px; }
+
+/* Elections */
+.pill.status-scheduled { background: var(--surface-2); color: var(--muted); }
+.pill.status-open { background: var(--ok-soft); color: var(--ok); }
+.pill.status-closed { background: var(--accent-soft); color: var(--accent); }
+.pill.status-declared { background: var(--surface-2); color: var(--text); }
+.result-summary { display: flex; flex-wrap: wrap; gap: 12px 32px; margin-bottom: 12px; }
+.result-summary div { display: grid; }
+.result-summary span { font-size: 12px; }
+.result-summary strong { font-size: 20px; font-variant-numeric: tabular-nums; }
+table.results td.share { display: flex; align-items: center; gap: 8px; min-width: 180px; }
+table.results .bar { display: inline-block; height: 10px; max-width: 70%; border-radius: 0 4px 4px 0; box-shadow: 0 0 0 1px var(--seat-outline); }
+table.results tr.elected td { font-weight: 600; }
+table.results th.num, table.results td.num { text-align: right; }
+fieldset.ballot { display: grid; gap: 8px; margin: 0 0 16px; padding: 0; border: 0; }
+fieldset.ballot legend { margin-bottom: 8px; }
+fieldset.ballot legend h2 { margin: 0; }
+.ballot-option { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); color: var(--text); font-size: 15px; cursor: pointer; }
+.ballot-option:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.ballot-option.spoil { border-style: dashed; }
+.confirm-box { padding: 12px; border-radius: var(--radius); background: var(--surface-2); }
+.confirm-box p { margin: 0 0 10px; }

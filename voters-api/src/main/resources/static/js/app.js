@@ -87,17 +87,22 @@ const RESOURCES = {
       col('region', 'Region', { sort: 'region' }),
       col('ctype', 'Type', { sort: 'ctype' }),
       col('area', 'Area', { sort: 'area', num: true }),
+      col('member', 'Member', { render: memberCell }),
     ],
     filters: [
       field('q', 'Name or code'),
       field('nation', 'Nation', { type: 'select', optionsUrl: 'constituencies/nations' }),
       field('region', 'Region', { type: 'select', optionsUrl: 'constituencies/regions' }),
+      field('partyCode', 'Member\'s party', { type: 'select', optionsFrom: 'parties', optionValue: 'code', optionLabel: 'name' }),
+      field('vacant', 'Vacant', { type: 'select', options: ['true'], labels: { true: 'Vacant only' } }),
     ],
     fields: [
       field('name', 'Name', { required: true }), field('code', 'Code'), field('tla', 'Three letter abbreviation'),
       field('nation', 'Nation'), field('region', 'Region'), field('ctype', 'Type'), field('area', 'Area', { type: 'number' }),
     ],
     related: r => [
+      { title: 'Contests', resource: 'contests', params: { constituencyId: r.id } },
+      { title: 'Vacancies', resource: 'vacancies', params: { constituencyId: r.id } },
       { title: 'Voters', resource: 'voters', params: { constituencyId: r.id } },
       { title: 'Addresses', resource: 'addresses', params: { constituencyId: r.id }, add: { constituencyId: r.id } },
       { title: 'Postcodes', resource: 'postcodes', params: { conCode: r.code }, add: { conCode: r.code } },
@@ -224,6 +229,125 @@ const RESOURCES = {
       field('details', 'Details', { type: 'json', wide: true, hint: 'A JSON object, e.g. {"type": "surname_change"}' }),
     ],
   },
+  elections: {
+    title: 'Elections', singular: 'Election', group: 'Elections',
+    label: r => r.name,
+    columns: [
+      col('name', 'Name', { sort: 'name', link: link('elections', 'id') }),
+      col('electionDate', 'Polling day', { sort: 'electionDate', date: true }),
+      col('type', 'Type', { sort: 'type', render: r => r.type === 'NATIONAL' ? 'General election' : 'By-election' }),
+      col('status', 'Status', { sort: 'status', render: r => statusPill(r.status) }),
+      col('constituency', 'Constituency', { link: link('constituencies', 'constituencyId') }),
+      col('contests', 'Contests', { num: true }),
+    ],
+    filters: [
+      field('q', 'Name'),
+      field('type', 'Type', { type: 'select', options: ['NATIONAL', 'BY_ELECTION'], labels: { NATIONAL: 'General election', BY_ELECTION: 'By-election' } }),
+      field('status', 'Status', { type: 'select', options: ['SCHEDULED', 'OPEN', 'CLOSED', 'DECLARED'] }),
+      field('from', 'From', { type: 'date' }), field('to', 'To', { type: 'date' }),
+    ],
+    fields: [
+      field('name', 'Name', { required: true, hint: 'e.g. General election 2029' }),
+      field('electionDate', 'Polling day', { type: 'date', required: true, hint: 'After today' }),
+      field('type', 'Type', { type: 'select', options: ['NATIONAL', 'BY_ELECTION'], labels: { NATIONAL: 'General election', BY_ELECTION: 'By-election' }, required: true, readonlyOnEdit: true }),
+      field('constituencyId', 'Constituency', { type: 'ref', ref: 'constituencies', readonlyOnEdit: true, hint: 'By-elections only' }),
+      field('pollsOpen', 'Polls open', { type: 'time', hint: 'Defaults to 07:00' }),
+      field('pollsClose', 'Polls close', { type: 'time', hint: 'Defaults to 22:00' }),
+    ],
+    detailFields: ['openedAt', 'closedAt', 'declaredAt', 'createdBy'],
+    related: r => [
+      { title: r.type === 'NATIONAL' ? 'Contests' : 'Contest', resource: 'contests', params: { electionId: r.id } },
+    ],
+  },
+  contests: {
+    title: 'Contests', singular: 'Contest', group: 'Elections',
+    label: r => `${r.constituency}, ${r.election}`,
+    columns: [
+      col('constituency', 'Constituency', { sort: 'constituency.name', link: link('contests', 'id') }),
+      col('election', 'Election', { sort: 'election.electionDate', link: link('elections', 'electionId') }),
+      col('electionDate', 'Polling day', { date: true }),
+      col('status', 'Status', { render: r => statusPill(r.status) }),
+      col('winner', 'Winner', { render: r => winnerCell(r) }),
+      col('turnout', 'Turnout', { render: r => r.turnout === null || r.turnout === undefined ? '<span class="muted">–</span>' : pct(r.turnout) }),
+      col('majority', 'Majority', { num: true }),
+    ],
+    filters: [
+      field('constituency', 'Constituency'),
+      field('electionId', 'Election', { type: 'select', optionsFrom: 'elections', optionValue: 'id', optionLabel: 'name' }),
+      field('status', 'Status', { type: 'select', options: ['SCHEDULED', 'OPEN', 'CLOSED', 'DECLARED'] }),
+    ],
+    fields: [],
+    detailFields: ['electorate', 'votesCast'],
+    extra: r => contestResults(r),
+    related: r => [
+      { title: 'Candidates', resource: 'candidates', params: { contestId: r.id }, add: r.status === 'SCHEDULED' ? { contestId: r.id } : null },
+    ],
+  },
+  candidates: {
+    title: 'Candidates', singular: 'Candidate', group: 'Elections',
+    label: r => `${r.name}, ${r.partyName}`,
+    columns: [
+      col('name', 'Candidate', { link: link('candidates', 'id') }),
+      col('partyName', 'Party', { render: r => `${swatch(r.partyColour || 'var(--muted)')}${esc(r.partyName)}` }),
+      col('constituency', 'Constituency', { link: link('contests', 'contestId') }),
+      col('election', 'Election', { link: link('elections', 'electionId') }),
+      col('votes', 'Votes', { num: true }),
+      col('share', 'Share', { render: r => r.share === null || r.share === undefined ? '<span class="muted">–</span>' : pct(r.share) }),
+      col('elected', 'Elected', { render: r => r.elected ? '<span class="pill yes">Elected</span>' : '' }),
+    ],
+    filters: [
+      field('electionId', 'Election', { type: 'select', optionsFrom: 'elections', optionValue: 'id', optionLabel: 'name' }),
+      field('contestId', 'Contest ID', { type: 'number' }),
+      field('partyCode', 'Party', { type: 'select', optionsFrom: 'parties', optionValue: 'code', optionLabel: 'name' }),
+      field('citizenId', 'Citizen ID', { type: 'number' }),
+    ],
+    fields: [
+      field('contestId', 'Contest', { type: 'ref', ref: 'contests', required: true }),
+      field('partyCode', 'Party', { type: 'select', optionsFrom: 'parties', optionValue: 'code', optionLabel: 'name', required: true }),
+      field('citizenId', 'Citizen', { type: 'ref', ref: 'citizens', required: true, hint: 'A voter, 18 or over' }),
+    ],
+    detailFields: ['voterId', 'nominatedBy'],
+  },
+  parties: {
+    title: 'Parties', singular: 'Party', group: 'Elections', idField: 'code',
+    label: r => r.name,
+    columns: [
+      col('name', 'Name', { sort: 'name', link: link('parties', 'code'), render: r => `${swatch(r.colour)}<a href="${href('parties', r.code)}">${esc(r.name)}</a>` }),
+      col('code', 'Code', { sort: 'code' }),
+      col('colour', 'Colour', { render: r => `<code>${esc(r.colour)}</code>` }),
+      col('abstains', 'Doesn\'t take seats', { bool: true }),
+    ],
+    filters: [field('q', 'Name or code')],
+    fields: [
+      field('code', 'Code', { required: true, readonlyOnEdit: true, hint: 'Up to 10 letters, e.g. LAB' }),
+      field('name', 'Name', { required: true }),
+      field('colour', 'Colour', { required: true, hint: 'e.g. #E4003B' }),
+      field('abstains', 'Its members don\'t take their seats', { type: 'checkbox' }),
+    ],
+    related: r => [
+      { title: 'Members', resource: 'constituencies', params: { partyCode: r.code } },
+      { title: 'Candidates', resource: 'candidates', params: { partyCode: r.code } },
+    ],
+  },
+  vacancies: {
+    title: 'Vacancies', singular: 'Vacancy', group: 'Elections',
+    label: r => `${r.constituency} vacancy, ${fmtDate(r.vacatedOn)}`,
+    columns: [
+      col('constituency', 'Constituency', { link: link('vacancies', 'id') }),
+      col('member', 'Former member', { link: link('citizens', 'memberCitizenId') }),
+      col('partyCode', 'Party', { link: link('parties', 'partyCode') }),
+      col('vacatedOn', 'Vacated', { sort: 'vacatedOn', date: true }),
+      col('reason', 'Reason', { sort: 'reason' }),
+      col('byElectionDate', 'By-election', { date: true, link: link('elections', 'byElectionId') }),
+      col('filledOn', 'Filled', { date: true }),
+    ],
+    filters: [
+      field('open', 'Not yet filled', { type: 'select', options: ['true'], labels: { true: 'Open only' } }),
+      field('reason', 'Reason', { type: 'select', options: ['DEATH', 'RESIGNATION'] }),
+      field('constituencyId', 'Constituency ID', { type: 'number' }),
+    ],
+    fields: [],
+  },
   'first-names': {
     title: 'First names', singular: 'First name', group: 'Reference data',
     label: r => r.name,
@@ -268,6 +392,10 @@ const RESOURCES = {
 };
 
 const PAGING = ['page', 'size', 'sort'];
+const DETAIL_LABELS = {
+  openedAt: 'Polls opened', closedAt: 'Polls closed', declaredAt: 'Declared', createdBy: 'Created by',
+  electorate: 'Electorate', votesCast: 'Votes cast', voterId: 'Voter ID', nominatedBy: 'Nominated by',
+};
 const main = document.getElementById('main');
 const TOKEN_KEY = 'voters-token';
 
@@ -334,7 +462,7 @@ async function options(f) {
       : api(`${f.optionsFrom}?size=500`).then(p => p.content.map(r => [r[f.optionValue], r[f.optionLabel] || r[f.optionValue]]));
     optionCache[key].catch(() => delete optionCache[key]);
   }
-  return f.options ? f.options.map(v => [v, v]) : optionCache[key];
+  return f.options ? f.options.map(v => [v, f.labels?.[v] || v]) : optionCache[key];
 }
 
 function toast(message) {
@@ -346,11 +474,14 @@ function toast(message) {
 }
 
 function cell(c, r) {
+  if (c.render) return c.render(r);
   const v = r[c.name];
   if (c.bool) return v ? '<span class="pill yes">Yes</span>' : '<span class="pill no">No</span>';
   if (c.json) return v ? `<code>${esc(JSON.stringify(v))}</code>` : '';
   if (v === null || v === undefined || v === '') return '<span class="muted">–</span>';
-  const text = c.num && typeof v === 'number' ? fmtNum(v) : esc(v);
+  const text = c.num && typeof v === 'number' ? fmtNum(v) : c.date ? esc(fmtDate(v))
+    : typeof v === 'string' && /^\d\d:\d\d:\d\d$/.test(v) ? esc(v.slice(0, 5))
+    : typeof v === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(v) ? `${esc(fmtDate(v))} ${esc(v.slice(11, 16))}` : esc(v);
   const target = c.link && r[c.link.idField];
   return target !== undefined && target !== null ? `<a href="${href(c.link.resource, target)}">${text}</a>` : text;
 }
@@ -389,6 +520,7 @@ function renderNav(active) {
   document.getElementById('nav').innerHTML =
     `<a href="#/" class="${active ? '' : 'active'}">Dashboard</a>` +
     (can('parliament') ? `<a href="#/parliament" class="${active === 'parliament' ? 'active' : ''}">Parliament</a>` : '') +
+    (me?.citizenId ? `<a href="#/ballot" class="${active === 'ballot' ? 'active' : ''}">Your ballot</a>` : '') +
     Object.entries(groups).map(([group, items]) => `<h2>${esc(group)}</h2>` +
       items.map(([key, def]) => `<a href="#/${key}" class="${key === active ? 'active' : ''}">${esc(def.title)}</a>`).join('')).join('');
 }
@@ -482,7 +614,7 @@ async function filterInput(f, value) {
     return `<select ${name}><option value="">Any</option>${opts.map(([v, l]) =>
       `<option value="${esc(v)}" ${String(value) === String(v) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
   }
-  return `<input ${name} type="${f.type === 'number' ? 'number' : 'search'}" value="${esc(value ?? '')}">`;
+  return `<input ${name} type="${{ number: 'number', date: 'date' }[f.type] || 'search'}" value="${esc(value ?? '')}">`;
 }
 
 async function list(resource, params) {
@@ -524,10 +656,12 @@ async function detail(resource, id) {
   }
   const shown = new Set();
   const rows = [];
-  const allCols = [...def.columns, ...def.fields.map(f => col(f.name, f.label, f.type === 'json' ? { json: true } : {}))];
+  const allCols = [...def.columns, ...def.fields.map(f => col(f.name, f.label, f.type === 'json' ? { json: true } : {})),
+    ...(def.detailFields || []).map(name => col(name, DETAIL_LABELS[name] || name, { num: true }))];
   for (const c of allCols) {
-    if (shown.has(c.name) || c.name.endsWith('Id') && allCols.some(o => o.link?.idField === c.name)) continue;
+    if (shown.has(c.name) || shown.has(`label:${c.label}`) || c.name.endsWith('Id') && allCols.some(o => o.link?.idField === c.name)) continue;
     shown.add(c.name);
+    shown.add(`label:${c.label}`);
     const value = c.json && r[c.name] ? `<pre class="json">${esc(JSON.stringify(r[c.name], null, 2))}</pre>` : cell(c, r);
     rows.push(`<dt>${esc(c.label)}</dt><dd>${value}</dd>`);
   }
@@ -539,9 +673,11 @@ async function detail(resource, id) {
         ${editRoles ? '<button type="button" id="edit-roles">Edit roles</button>' : ''}
         ${can(resource, 'DELETE') ? '<button type="button" class="danger" id="delete">Delete</button>' : ''}</div></div>
     <section class="card" id="record"><dl class="fields">${rows.join('')}</dl></section>
+    ${def.extra ? '<div id="extra"></div>' : ''}
     ${related.map((rel, i) => `<section class="card"><div class="related-head"><h2>${esc(rel.title)}</h2>
       ${rel.add && can(rel.resource, 'CREATE') ? `<a class="button" href="${href(rel.resource, 'new', rel.add)}">Add</a>` : ''}</div><div id="related-${i}"></div></section>`).join('')}`;
 
+  if (def.extra) document.getElementById('extra').innerHTML = await def.extra(r);
   document.getElementById('edit')?.addEventListener('click', () => editForm(resource, r));
   document.getElementById('edit-roles')?.addEventListener('click', () => rolesForm(r));
   const del = document.getElementById('delete');
@@ -577,7 +713,7 @@ async function formInput(f, value, editing) {
   }
   if (f.type === 'json') return `<textarea ${attrs} rows="5">${esc(value ? JSON.stringify(value, null, 2) : '')}</textarea>`;
   if (f.type === 'password') return `<input type="password" autocomplete="new-password" ${attrs}>`;
-  const type = { date: 'date', number: 'number', ref: 'number' }[f.type] || 'text';
+  const type = { date: 'date', time: 'time', number: 'number', ref: 'number' }[f.type] || 'text';
   return `<input type="${type}" ${type === 'number' ? 'step="any"' : ''} ${attrs} value="${esc(value ?? '')}">`;
 }
 
@@ -769,6 +905,111 @@ function loginView(message) {
 const fmtDate = d => d ? new Date(String(d).slice(0, 10) + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
 const signed = n => n > 0 ? `+${fmtNum(n)}` : n < 0 ? `−${fmtNum(-n)}` : '0';
 const swatch = (colour, hollow) => `<span class="swatch${hollow ? ' hollow' : ''}" style="${hollow ? 'border-color' : 'background'}:${esc(colour)}" aria-hidden="true"></span>`;
+
+const pct = f => `${(f * 100).toFixed(1)}%`;
+
+function statusPill(status) {
+  return status ? `<span class="pill status-${esc(status.toLowerCase())}">${esc(status.charAt(0) + status.slice(1).toLowerCase())}</span>` : '';
+}
+
+// A constituency's member, in party colour and linking to their voter record, or its vacancy
+function memberCell(r) {
+  const m = r.member;
+  if (m) return `${swatch(m.partyColour || 'var(--muted)')}${m.voterId ? `<a href="${href('voters', m.voterId)}">${esc(m.name)}</a>` : esc(m.name)} <span class="muted">${esc(m.partyCode)}</span>`;
+  const v = r.vacancy;
+  if (v) return `<span class="muted">Vacant${v.byElectionDate ? `, by-election <a href="${href('elections', v.byElectionId)}">${esc(fmtDate(v.byElectionDate))}</a>` : ''}</span>`;
+  return '<span class="muted">–</span>';
+}
+
+function winnerCell(r) {
+  const w = (r.candidates || []).find(c => c.elected);
+  return w ? `${swatch(w.partyColour || 'var(--muted)')}${esc(w.name)} <span class="muted">${esc(w.partyCode)}</span>` : '<span class="muted">–</span>';
+}
+
+// A contest's result: votes, share bars and change, or the candidates until it's declared
+function contestResults(r) {
+  const declared = r.status === 'DECLARED';
+  const all = r.candidates || [];
+  const standing = all.filter(c => c.partyCode !== 'INVALID');
+  const spoilt = all.find(c => c.partyCode === 'INVALID');
+  if (!declared) {
+    return `<section class="card"><h2>${r.status === 'SCHEDULED' ? 'Standing' : 'Polls ' + (r.status === 'OPEN' ? 'open' : 'closed, counting')}</h2>
+      <p class="muted">${standing.length} candidate${standing.length === 1 ? '' : 's'}. The result is shown once it's declared.</p></section>`;
+  }
+  standing.sort((a, b) => (b.votes || 0) - (a.votes || 0));
+  const max = Math.max(...standing.map(c => c.share || 0), 0.01);
+  return `<section class="card"><h2>Result</h2>
+    <div class="result-summary">
+      <div><span class="muted">Electorate</span><strong>${fmtNum(r.electorate || 0)}</strong></div>
+      <div><span class="muted">Turnout</span><strong>${r.turnout === null ? '–' : pct(r.turnout)}</strong></div>
+      <div><span class="muted">Majority</span><strong>${fmtNum(r.majority || 0)}</strong></div>
+      ${spoilt?.votes ? `<div><span class="muted">Spoilt ballots</span><strong>${fmtNum(spoilt.votes)}</strong></div>` : ''}</div>
+    <div class="table-wrap"><table class="results"><thead><tr><th scope="col">Candidate</th><th scope="col">Party</th><th scope="col" class="num">Votes</th>
+      <th scope="col">Share</th><th scope="col" class="num">Change</th></tr></thead><tbody>
+      ${standing.map(c => `<tr class="${c.elected ? 'elected' : ''}"><td>${c.voterId ? `<a href="${href('voters', c.voterId)}">${esc(c.name)}</a>` : esc(c.name)}${c.elected ? ' <span class="pill yes">Elected</span>' : ''}</td>
+        <td>${swatch(c.partyColour || 'var(--muted)')}${esc(c.partyName)}</td><td class="num">${fmtNum(c.votes || 0)}</td>
+        <td class="share"><span class="bar" style="width:${((c.share || 0) / max * 100).toFixed(1)}%;background:${esc(c.partyColour || 'var(--muted)')}"></span><span>${pct(c.share || 0)}</span></td>
+        <td class="num">${c.shareChange === null || c.shareChange === undefined ? '' : `${c.shareChange >= 0 ? '+' : '−'}${Math.abs(c.shareChange * 100).toFixed(1)}`}</td></tr>`).join('')}
+    </tbody></table></div>
+    ${r.previousContestId ? `<p class="hint">Change is in percentage points, since the <a href="${href('contests', r.previousContestId)}">previous contest</a>.</p>` : ''}</section>`;
+}
+
+// The signed in voter's ballot, see GET and POST /api/ballot
+async function ballotView() {
+  renderNav('ballot');
+  main.innerHTML = '<p class="muted">Loading…</p>';
+  let b;
+  try {
+    b = await api('ballot');
+  } catch (e) {
+    if (e instanceof SignedOut) return;
+    main.innerHTML = `<div class="page-head"><h1>Your ballot</h1></div><section class="card"><div class="empty">${esc(e.message)}</div></section>`;
+    return;
+  }
+  const hours = `${esc(String(b.pollsOpen).slice(0, 5))} to ${esc(String(b.pollsClose).slice(0, 5))}`;
+  const head = `<div class="page-head"><div><h1>Your ballot</h1><div class="muted"><a href="${href('elections', b.electionId)}">${esc(b.election)}</a> · ${esc(b.constituency)} · ${esc(fmtDate(b.electionDate))}</div></div></div>`;
+  const standing = b.candidates.filter(c => c.partyCode !== 'INVALID');
+  const spoil = b.candidates.find(c => c.partyCode === 'INVALID');
+  if (b.voted) {
+    main.innerHTML = `${head}<section class="card"><h2>You have voted</h2><p>Your vote in ${esc(b.election)} has been cast. How you voted is secret: it isn't stored with your name.</p></section>`;
+    return;
+  }
+  if (!b.open) {
+    main.innerHTML = `${head}<section class="card"><h2>Polling day is ${esc(fmtDate(b.electionDate))}</h2>
+      <p>Polls are open from ${hours}. You can vote here then.</p>
+      ${standing.length ? `<h3>Candidates</h3><ul class="plain">${standing.map(c => `<li>${swatch(c.partyColour || 'var(--muted)')}${esc(c.name)} <span class="muted">${esc(c.partyName)}</span></li>`).join('')}</ul>` : '<p class="muted">No candidates have been nominated yet.</p>'}</section>`;
+    return;
+  }
+  main.innerHTML = `${head}<form class="card" id="ballot-form"><fieldset class="ballot"><legend><h2>Vote for one candidate</h2><span class="muted">Polls close at ${esc(String(b.pollsClose).slice(0, 5))}</span></legend>
+      ${standing.map(c => `<label class="ballot-option"><input type="radio" name="candidate" value="${c.id}" required>
+        ${swatch(c.partyColour || 'var(--muted)')}<span><strong>${esc(c.name)}</strong><br><span class="muted">${esc(c.partyName)}</span></span></label>`).join('')}
+      ${spoil ? `<label class="ballot-option spoil"><input type="radio" name="candidate" value="${spoil.id}"><span>Spoil my ballot<br><span class="muted">Counted as a vote, for no candidate</span></span></label>` : ''}
+    </fieldset><div id="ballot-step"><div class="actions"><button class="primary">Continue</button></div></div></form>`;
+  const form = document.getElementById('ballot-form');
+  form.addEventListener('submit', e => {
+    e.preventDefault();
+    if (!form.reportValidity()) return;
+    const id = Number(form.candidate.value);
+    const choice = b.candidates.find(c => c.id === id);
+    form.querySelectorAll('input').forEach(i => { i.disabled = true; });
+    const step = document.getElementById('ballot-step');
+    step.innerHTML = `<div class="confirm-box"><p>${choice.partyCode === 'INVALID' ? 'You are spoiling your ballot.' : `You are voting for <strong>${esc(choice.name)}</strong>, ${esc(choice.partyName)}.`} You can't change your vote once it's cast.</p>
+      <div class="actions"><button type="button" class="primary" id="cast">Cast my vote</button><button type="button" id="back">Back</button></div><div id="ballot-error"></div></div>`;
+    document.getElementById('cast').focus();
+    document.getElementById('back').addEventListener('click', () => ballotView());
+    document.getElementById('cast').addEventListener('click', async ev => {
+      ev.currentTarget.disabled = true;
+      try {
+        await api('ballot', { method: 'POST', body: JSON.stringify({ contestId: b.contestId, candidateId: id }) });
+        toast('Your vote has been cast');
+        ballotView();
+      } catch (err) {
+        if (err instanceof SignedOut) return;
+        document.getElementById('ballot-error').innerHTML = `<div class="error" style="margin-top:12px">${esc(err.message)}</div>`;
+      }
+    });
+  });
+}
 
 // Whether an election is open or being counted, when the parliament page refreshes itself
 async function electionUnderway() {
@@ -1025,6 +1266,10 @@ function route() {
   if (resource === 'account') {
     document.title = 'Account · Voter Register';
     return account();
+  }
+  if (resource === 'ballot') {
+    document.title = 'Your ballot · Voter Register';
+    return ballotView();
   }
   if (resource === 'parliament') {
     document.title = 'Parliament · Voter Register';
