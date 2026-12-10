@@ -4,6 +4,7 @@ import argparse
 import sys
 import random
 from datetime import datetime, timedelta
+from simclock import sim_today
 
 def get_db_connection():
     """Establishes a database connection using environment variables."""
@@ -59,7 +60,7 @@ def create_voters(conn, num_people, random_seed):
     Returns the total number of errors encountered.
     """
     random.seed(random_seed)
-    today = datetime.now().date()
+    today = sim_today(conn)
 
     try:
         # Get available addresses

@@ -23,7 +23,8 @@ declare -A TABLE_DEPENDENCIES=(
     ["marriages"]="citizen"
     ["roles"]=""
     ["scopes"]="roles"
-    ["users"]="citizen"
+    ["sim-clock"]=""
+    ["users"]="citizen sim-clock"
     ["auth-keys"]=""
 )
 
@@ -186,6 +187,7 @@ else
         "births.sql"
         "citizen-changes.sql"
         "marriages.sql"
+        "sim-clock.sql"
         "roles.sql"
         "scopes.sql"
         "users.sql"

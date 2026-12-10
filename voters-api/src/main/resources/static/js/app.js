@@ -357,7 +357,24 @@ function cell(c, r) {
 
 // --- Navigation
 
+// The virtual date and rate, see GET /api/clock, refreshed every minute while signed in
+const fmtRate = rate => rate >= 1440 ? 'a day a minute' : rate >= 24 ? `${fmtNum(Math.round(rate / 24))} day${rate >= 48 ? 's' : ''} an hour`
+  : rate > 1 ? `${fmtNum(rate)}× real time` : 'real time';
+async function renderClock() {
+  clearTimeout(renderClock.timer);
+  const el = document.getElementById('clock');
+  if (!me) { el.innerHTML = ''; return; }
+  try {
+    const c = await api('clock');
+    const day = new Date(c.simNow).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+    const time = c.simNow.slice(11, 16);
+    el.innerHTML = `<span class="clock-date">${esc(day)} ${esc(time)}</span><span class="muted">${c.paused ? 'paused' : esc(fmtRate(c.effectiveRate))}</span>`;
+  } catch { el.innerHTML = ''; }
+  renderClock.timer = setTimeout(renderClock, 60000);
+}
+
 function renderUser() {
+  renderClock();
   const el = document.getElementById('user');
   el.innerHTML = me ? `<a href="#/account" title="Your account">${esc(me.name)}</a><button type="button" id="sign-out">Sign out</button>` : '';
   document.getElementById('sign-out')?.addEventListener('click', () => {

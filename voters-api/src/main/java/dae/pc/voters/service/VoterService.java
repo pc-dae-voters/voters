@@ -1,5 +1,6 @@
 package dae.pc.voters.service;
 
+import dae.pc.voters.config.SimClock;
 import dae.pc.voters.dto.VoterDto;
 import dae.pc.voters.entity.Voter;
 import dae.pc.voters.repository.AddressRepository;
@@ -28,11 +29,13 @@ public class VoterService extends CrudService<Voter, VoterDto, Long> {
     private final CitizenRepository citizenRepository;
     private final AddressRepository addressRepository;
     private final AddressService addressService;
+    private final SimClock clock;
 
     @Autowired
     public VoterService(VoterRepository repository, CitizenRepository citizenRepository,
-                        AddressRepository addressRepository, AddressService addressService) {
+                        AddressRepository addressRepository, AddressService addressService, SimClock clock) {
         super(repository, "Voter", "voters");
+        this.clock = clock;
         this.voterRepository = repository;
         this.citizenRepository = citizenRepository;
         this.addressRepository = addressRepository;
@@ -72,7 +75,7 @@ public class VoterService extends CrudService<Voter, VoterDto, Long> {
         v.setCitizen(citizen);
         v.setAddress(reference(addressRepository, dto.addressId(), "Address"));
         v.setOpenRegister(dto.openRegister() != null ? dto.openRegister() : Boolean.FALSE);
-        v.setRegistrationDate(dto.registrationDate() != null ? dto.registrationDate() : LocalDate.now());
+        v.setRegistrationDate(dto.registrationDate() != null ? dto.registrationDate() : clock.today());
     }
 
     @Override

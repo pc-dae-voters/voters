@@ -5,6 +5,7 @@ import os
 import random
 import json
 from datetime import datetime, timedelta
+from simclock import sim_today
 
 # --- Database and Setup Functions ---
 
@@ -152,7 +153,7 @@ def main():
         random.seed(args.random_seed)
 
     conn = get_db_connection()
-    today = datetime.now().date()
+    today = sim_today(conn)
 
     try:
         # Load name IDs from database tables

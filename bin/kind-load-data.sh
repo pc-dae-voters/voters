@@ -48,6 +48,8 @@ pg_isready
 voters="$(psql -tAc 'SELECT count(*) FROM voters')"
 if [[ "${voters}" != "0" && "${FORCE}" == "false" ]]; then
     echo "The voters table has ${voters} rows, the data is already loaded, use --force to load it again"
+    # Bring the loaded database up to date with the image's schema and data, e.g. tables added since it was loaded
+    "${SCRIPT_DIR}/upgrade-db.sh"
     exit 0
 fi
 

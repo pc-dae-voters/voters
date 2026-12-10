@@ -1,5 +1,6 @@
 package dae.pc.voters.security;
 
+import dae.pc.voters.config.SimClock;
 import dae.pc.voters.entity.User;
 import dae.pc.voters.repository.BirthRepository;
 import dae.pc.voters.repository.UserRepository;
@@ -31,9 +32,12 @@ public class TokenAuthenticationConverter implements Converter<Jwt, AbstractAuth
     private final BirthRepository birthRepository;
     private final AccessControl accessControl;
     private final TransactionTemplate transaction;
+    private final SimClock clock;
 
     public TokenAuthenticationConverter(UserRepository userRepository, BirthRepository birthRepository,
-                                        AccessControl accessControl, PlatformTransactionManager transactionManager) {
+                                        AccessControl accessControl, PlatformTransactionManager transactionManager,
+                                        SimClock clock) {
+        this.clock = clock;
         this.userRepository = userRepository;
         this.birthRepository = birthRepository;
         this.accessControl = accessControl;
@@ -67,7 +71,7 @@ public class TokenAuthenticationConverter implements Converter<Jwt, AbstractAuth
         Set<Integer> family = new HashSet<>();
         if (citizenId != null) {
             family.add(citizenId);
-            family.addAll(birthRepository.findChildIdsBornAfter(citizenId, LocalDate.now().minusYears(18)));
+            family.addAll(birthRepository.findChildIdsBornAfter(citizenId, clock.today().minusYears(18)));
         }
         Grants grants;
         try {
