@@ -306,3 +306,51 @@ pre.json { margin: 0; font: 13px/1.4 var(--mono); white-space: pre-wrap; }
   dl.fields { grid-template-columns: 1fr; gap: 2px; }
   dl.fields dd { margin-bottom: 8px; }
 }
+
+/* Parliament, see js/chamber.js */
+:root { --seat-outline: rgba(16, 24, 40, .35); --chair: #6b4f2a; }
+@media (prefers-color-scheme: dark) { :root { --seat-outline: rgba(255, 255, 255, .35); --chair: #b08a55; } }
+
+.parliament-grid { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 0 20px; align-items: start; }
+@media (max-width: 900px) { .parliament-grid { grid-template-columns: 1fr; } }
+.chamber-wrap, .hist-wrap { position: relative; }
+svg.chamber { display: block; width: 100%; height: auto; }
+.chamber .seat { stroke: var(--seat-outline); stroke-width: .6; cursor: pointer; transition: opacity .2s, fill .6s; }
+.chamber .seat.vacant { stroke-width: 1.6; stroke-dasharray: 2 1.2; }
+.chamber .seat.dim { opacity: .18; }
+.chamber .seat:focus { outline: none; stroke: var(--text); stroke-width: 2; }
+.chamber .seat.changed { animation: seat-changed 1.6s ease-out 2; }
+@keyframes seat-changed { 0% { r: 7; } 100% { r: 4.2; } }
+@media (prefers-reduced-motion: reduce) { .chamber .seat { transition: none; } .chamber .seat.changed { animation: none; } }
+.chamber-label { fill: var(--muted); font-size: 10px; }
+.chamber-label.majority { fill: var(--text); font-weight: 600; }
+.chamber-floor { stroke: var(--border); stroke-dasharray: 4 4; }
+.chamber-majority { stroke: var(--text); stroke-width: 1.5; }
+.chamber-chair { fill: none; stroke: var(--chair); stroke-width: 2; }
+.chamber-tip {
+  position: absolute; z-index: 5; max-width: 260px; padding: 6px 10px; border-radius: 6px; pointer-events: none;
+  background: var(--text); color: var(--bg); font-size: 12px; line-height: 1.4; box-shadow: var(--shadow);
+}
+.swatch { display: inline-block; flex: none; width: 10px; height: 10px; margin-right: 6px; border-radius: 50%; vertical-align: baseline; box-shadow: 0 0 0 1px var(--seat-outline); }
+.swatch.hollow { background: none; border: 2px dashed; box-shadow: none; }
+table.legend td { padding: 5px 8px; }
+table.legend th.num, table.legend td.num { text-align: right; }
+.legend-row { padding: 0; border: 0; background: none; color: var(--text); text-align: left; font-weight: 500; }
+.legend-row:hover { background: none; color: var(--accent); }
+table.legend tr.selected { background: var(--accent-soft); }
+ul.plain { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; font-size: 14px; }
+h3 { margin: 12px 0 6px; font-size: 14px; font-weight: 600; }
+#p-panel p { margin: 0 0 8px; }
+#p-panel-close { padding: 2px 10px; font-size: 18px; line-height: 1; }
+svg.hist { display: block; width: 100%; max-width: 1100px; height: auto; }
+.hist-area { stroke: var(--surface); stroke-width: 1; }
+.hist-vacant { stroke: var(--muted); stroke-dasharray: 3 2; }
+.hist-grid { stroke: var(--border); }
+.hist-grid.majority { stroke: var(--text); stroke-dasharray: 4 3; }
+.hist-axis { fill: var(--muted); font-size: 11px; }
+.hist-event line { stroke: var(--text); stroke-opacity: .25; }
+.hist-event circle { fill: var(--surface); stroke: var(--text); stroke-width: 1.5; }
+.hist-event { cursor: pointer; outline: none; }
+.hist-event:hover line, .hist-event:focus line { stroke-opacity: .8; }
+.hist-event:focus circle { fill: var(--accent); }
+.hist-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-bottom: 8px; font-size: 13px; }

@@ -388,6 +388,7 @@ function renderNav(active) {
   for (const [key, def] of Object.entries(RESOURCES)) if (can(key)) (groups[def.group] ||= []).push([key, def]);
   document.getElementById('nav').innerHTML =
     `<a href="#/" class="${active ? '' : 'active'}">Dashboard</a>` +
+    (can('parliament') ? `<a href="#/parliament" class="${active === 'parliament' ? 'active' : ''}">Parliament</a>` : '') +
     Object.entries(groups).map(([group, items]) => `<h2>${esc(group)}</h2>` +
       items.map(([key, def]) => `<a href="#/${key}" class="${key === active ? 'active' : ''}">${esc(def.title)}</a>`).join('')).join('');
 }
@@ -763,6 +764,251 @@ function loginView(message) {
   });
 }
 
+// --- Parliament, see GET /api/parliament and js/chamber.js
+
+const fmtDate = d => d ? new Date(String(d).slice(0, 10) + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+const signed = n => n > 0 ? `+${fmtNum(n)}` : n < 0 ? `−${fmtNum(-n)}` : '0';
+const swatch = (colour, hollow) => `<span class="swatch${hollow ? ' hollow' : ''}" style="${hollow ? 'border-color' : 'background'}:${esc(colour)}" aria-hidden="true"></span>`;
+
+// Whether an election is open or being counted, when the parliament page refreshes itself
+async function electionUnderway() {
+  const [open, closed] = await Promise.all(['OPEN', 'CLOSED'].map(s => api(`elections?status=${s}&size=1`).catch(() => null)));
+  return Boolean(open?.page.totalElements || closed?.page.totalElements);
+}
+
+async function parliamentView(params) {
+  renderNav('parliament');
+  clearTimeout(parliamentView.timer);
+  const state = { highlight: params.party || null, q: '', sort: 'constituency', desc: false, data: null };
+  main.innerHTML = `<div class="page-head"><div><h1>Parliament</h1><div id="p-summary" class="muted">Loading…</div></div>
+      <form class="filters" id="p-controls"><label>As of<input type="date" name="date" value="${esc(params.date || '')}"></label>
+        <label>Compare with<select name="compareTo"><option value="">Previous general election</option></select></label>
+        ${params.date || params.compareTo ? '<a class="button" href="#/parliament">Today</a>' : ''}</form></div>
+    <div class="parliament-grid">
+      <section class="card chamber-card"><div class="chamber-wrap"><svg id="p-chamber"></svg></div></section>
+      <div class="parliament-side">
+        <section class="card" id="p-panel" hidden></section>
+        <section class="card"><h2>Parties</h2><div id="p-legend"></div></section>
+      </div>
+    </div>
+    <section class="card"><h2>Seats over time</h2><div id="p-history"><p class="muted">Loading…</p></div></section>
+    <section class="card"><div class="related-head"><h2>Members</h2></div>
+      <form class="filters" id="p-member-filters" style="margin-bottom:12px"><label>Party<select name="party"><option value="">Any</option></select></label>
+        <label>Search<input type="search" name="q" placeholder="Member or constituency"></label></form>
+      <div id="p-members"></div></section>`;
+
+  const controls = document.getElementById('p-controls');
+  const go = changes => { location.hash = href('parliament', undefined, { date: params.date, compareTo: params.compareTo, ...changes }); };
+  controls.date.addEventListener('change', () => go({ date: controls.date.value }));
+  controls.compareTo.addEventListener('change', () => go({ compareTo: controls.compareTo.value }));
+  api('elections?type=NATIONAL&status=DECLARED&size=50&sort=electionDate,desc').then(page => {
+    controls.compareTo.insertAdjacentHTML('beforeend', page.content.map(e =>
+      `<option value="${e.id}" ${String(params.compareTo) === String(e.id) ? 'selected' : ''}>${esc(e.name)}</option>`).join(''));
+  }).catch(() => {});
+
+  const filters = document.getElementById('p-member-filters');
+  filters.party.addEventListener('change', () => { state.highlight = filters.party.value || null; draw(); });
+  filters.q.addEventListener('input', () => { state.q = filters.q.value.trim().toLowerCase(); drawMembers(); });
+  filters.addEventListener('submit', e => e.preventDefault());
+
+  const draw = () => { drawChamber(); drawLegend(); drawMembers(); };
+  let chamber = null;
+
+  function drawChamber() {
+    chamber = renderChamber(document.getElementById('p-chamber'), state.data, { highlight: state.highlight, onSelect: showSeat });
+  }
+
+  function drawLegend() {
+    const p = state.data;
+    const rows = p.parties.filter(x => x.seats > 0 || x.change).sort((a, b) => b.seats - a.seats || a.name.localeCompare(b.name));
+    const row = (code, label, seats, change, note, sw) => `<tr class="${state.highlight === code ? 'selected' : ''}">
+        <td><button type="button" class="legend-row" data-party="${esc(code)}" aria-pressed="${state.highlight === code}">${sw}${esc(label)}</button>${note ? `<div class="hint">${esc(note)}</div>` : ''}</td>
+        <td class="num">${fmtNum(seats)}</td><td class="num">${change === null ? '' : signed(change)}</td></tr>`;
+    document.getElementById('p-legend').innerHTML = `<div class="table-wrap"><table class="legend"><thead><tr><th scope="col">Party</th><th scope="col" class="num">Seats</th>
+        <th scope="col" class="num" title="Since ${esc(p.compareToName || 'the comparison election')}">Change</th></tr></thead><tbody>
+      ${rows.map(x => row(x.code, x.name, x.seats, x.change,
+        x.code === 'SPK' ? 'In the chair, not counted for a party' : x.abstains ? "Don't take their seats" : x.code === p.government ? (p.hung ? 'Largest party, no majority' : 'Government') : '',
+        swatch(x.colour))).join('')}
+      ${p.vacant ? row('VACANT', 'Vacant', p.vacant, null, 'Awaiting a by-election', swatch('var(--muted)', true)) : ''}</tbody></table></div>
+      ${state.highlight ? '<button type="button" id="p-clear" style="margin-top:8px">Show all parties</button>' : ''}
+      <p class="hint">Changes are since ${esc(p.compareToName || 'the comparison election')}.</p>`;
+    document.querySelectorAll('#p-legend [data-party]').forEach(b => b.addEventListener('click', () => {
+      state.highlight = state.highlight === b.dataset.party ? null : b.dataset.party;
+      draw();
+    }));
+    document.getElementById('p-clear')?.addEventListener('click', () => { state.highlight = null; draw(); });
+    const sel = filters.party;
+    const options = ['<option value="">Any</option>', ...rows.map(x => `<option value="${esc(x.code)}">${esc(x.name)}</option>`),
+      p.vacant ? '<option value="VACANT">Vacant</option>' : ''];
+    sel.innerHTML = options.join('');
+    sel.value = state.highlight || '';
+  }
+
+  function drawMembers() {
+    const p = state.data;
+    const party = Object.fromEntries(p.parties.map(x => [x.code, x]));
+    let rows = [
+      ...p.members.map(m => ({ code: m.partyCode, constituency: m.constituency, constituencyId: m.constituencyId, name: m.name, voterId: m.voterId,
+        partyName: m.partyName, colour: m.partyColour, elected: m.electedOn, note: m.byElection ? 'by-election' : '' })),
+      ...p.vacancies.map(v => ({ code: 'VACANT', constituency: v.constituency, constituencyId: v.constituencyId, name: null,
+        partyName: `Vacant, was ${party[v.partyCode]?.name || v.partyCode}`, colour: party[v.partyCode]?.colour, hollow: true,
+        elected: null, note: v.byElectionDate ? `by-election ${fmtDate(v.byElectionDate)}` : '' })),
+    ];
+    if (state.highlight) rows = rows.filter(r => r.code === state.highlight);
+    if (state.q) rows = rows.filter(r => r.constituency.toLowerCase().includes(state.q) || (r.name || '').toLowerCase().includes(state.q));
+    const key = { constituency: r => r.constituency, name: r => r.name || '', party: r => r.partyName, elected: r => r.elected || '' }[state.sort];
+    rows.sort((a, b) => key(a).localeCompare(key(b)) * (state.desc ? -1 : 1) || a.constituency.localeCompare(b.constituency));
+    const th = (k, label) => `<th scope="col" aria-sort="${state.sort === k ? (state.desc ? 'descending' : 'ascending') : 'none'}"><button type="button" data-sort="${k}">${label}${state.sort === k ? (state.desc ? ' ↓' : ' ↑') : ''}</button></th>`;
+    const box = document.getElementById('p-members');
+    box.innerHTML = rows.length ? `<div class="table-wrap"><table><thead><tr>${th('constituency', 'Constituency')}${th('name', 'Member')}${th('party', 'Party')}${th('elected', 'Elected')}</tr></thead>
+      <tbody>${rows.map(r => `<tr><td><a href="${href('constituencies', r.constituencyId)}">${esc(r.constituency)}</a></td>
+        <td>${r.name ? (r.voterId ? `<a href="${href('voters', r.voterId)}">${esc(r.name)}</a>` : esc(r.name)) : '<span class="muted">–</span>'}</td>
+        <td>${swatch(r.colour || 'var(--muted)', r.hollow)}${esc(r.partyName)}</td>
+        <td>${r.elected ? esc(fmtDate(r.elected)) : ''}${r.note ? ` <span class="muted">${esc(r.note)}</span>` : ''}</td></tr>`).join('')}</tbody></table></div>
+      <div class="pager"><span>${fmtNum(rows.length)} seat${rows.length === 1 ? '' : 's'}</span></div>` : '<div class="empty">No seats match.</div>';
+    box.querySelectorAll('[data-sort]').forEach(b => b.addEventListener('click', () => {
+      state.desc = state.sort === b.dataset.sort ? !state.desc : false;
+      state.sort = b.dataset.sort;
+      drawMembers();
+    }));
+  }
+
+  async function showSeat(seat) {
+    const panel = document.getElementById('p-panel');
+    const m = seat.member;
+    const v = seat.vacancy;
+    const constituencyId = (m || v).constituencyId;
+    panel.hidden = false;
+    panel.innerHTML = `<div class="related-head"><h2>${esc((m || v).constituency)}</h2><button type="button" id="p-panel-close" aria-label="Close">×</button></div>
+      ${m ? `<p>${swatch(seat.party.colour)}<strong>${m.voterId ? `<a href="${href('voters', m.voterId)}">${esc(m.name)}</a>` : esc(m.name)}</strong><br>
+          <span class="muted">${esc(seat.party.name)} · elected ${esc(fmtDate(m.electedOn))}${m.byElection ? ' at a by-election' : ''}</span></p>`
+        : `<p>${swatch(seat.party.colour, true)}<strong>Vacant</strong><br><span class="muted">Last held by ${esc(seat.party.name)} · ${esc(v.reason?.toLowerCase() || 'vacated')} ${esc(fmtDate(v.vacatedOn))}
+          ${v.byElectionDate ? `<br>By-election ${v.byElectionId ? `<a href="${href('elections', v.byElectionId)}">${esc(fmtDate(v.byElectionDate))}</a>` : esc(fmtDate(v.byElectionDate))}` : ''}</span></p>`}
+      <p><a href="${href('constituencies', constituencyId)}">Constituency details</a></p>
+      <h3>Contests</h3><div id="p-panel-contests"><p class="muted">Loading…</p></div>`;
+    document.getElementById('p-panel-close').addEventListener('click', () => { panel.hidden = true; chamber?.focus(constituencyId); });
+    try {
+      const page = await api(`contests?constituencyId=${constituencyId}&size=5&sort=election.electionDate,desc`);
+      document.getElementById('p-panel-contests').innerHTML = page.content.length ? `<ul class="plain">${page.content.map(c => {
+        const winner = (c.candidates || []).find(x => x.elected);
+        return `<li><a href="${href('contests', c.id)}">${esc(c.election)}</a> <span class="muted">${esc(fmtDate(c.electionDate))}</span><br>
+          ${winner ? `${swatch(winner.partyColour)}${esc(winner.name)} <span class="muted">${esc(winner.partyCode)}${c.majority ? `, majority ${fmtNum(c.majority)}` : ''}</span>` : `<span class="muted">${esc(c.status.toLowerCase())}</span>`}</li>`;
+      }).join('')}</ul>` : '<p class="muted">No contests.</p>';
+    } catch (e) {
+      if (!(e instanceof SignedOut)) document.getElementById('p-panel-contests').innerHTML = `<div class="error">${esc(e.message)}</div>`;
+    }
+  }
+
+  async function load() {
+    const p = await api(`parliament${qs({ date: params.date, compareTo: params.compareTo })}`);
+    if (!location.hash.startsWith('#/parliament')) return;
+    state.data = p;
+    const gov = p.parties.find(x => x.code === p.government);
+    document.getElementById('p-summary').innerHTML = [
+      `As of ${esc(fmtDate(p.asOf))}`,
+      gov ? `${esc(gov.name)} ${p.hung ? 'is the largest party, a hung parliament' : 'government'}` : '',
+      gov ? `working majority ${fmtNum(p.workingMajority)}` : '',
+      p.vacant ? `${fmtNum(p.vacant)} vacant seat${p.vacant === 1 ? '' : 's'}` : '',
+    ].filter(Boolean).join(' · ');
+    if (!controls.date.value) controls.date.value = p.asOf;
+    draw();
+  }
+
+  try {
+    await load();
+  } catch (e) {
+    if (e instanceof SignedOut) return;
+    main.innerHTML = `<div class="error">${esc(e.message)}</div>`;
+    return;
+  }
+  renderHistory(document.getElementById('p-history'), state.data, date => go({ date }));
+
+  // Refreshes while an election is open or being counted, unless looking at a past date
+  const refresh = async () => {
+    if (!location.hash.startsWith('#/parliament') || params.date) return;
+    if (await electionUnderway()) {
+      try { await load(); } catch { /* try again next time */ }
+    }
+    parliamentView.timer = setTimeout(refresh, 30000);
+  };
+  if (!params.date) parliamentView.timer = setTimeout(refresh, 30000);
+}
+
+// A stacked step chart of seats by party, from GET /api/parliament/history, with the events marked. Clicking an
+// event calls pick with its date.
+async function renderHistory(box, parliament, pick) {
+  let points;
+  try {
+    points = (await api('parliament/history')).filter(h => Object.keys(h.seats).length);
+  } catch (e) {
+    if (!(e instanceof SignedOut)) box.innerHTML = `<div class="error">${esc(e.message)}</div>`;
+    return;
+  }
+  if (!points.length) { box.innerHTML = '<div class="empty">No history yet.</div>'; return; }
+  const party = Object.fromEntries(parliament.parties.map(x => [x.code, x]));
+  // The parties with ten or more seats at some point, the rest are Other
+  const peak = {};
+  for (const h of points) for (const [c, n] of Object.entries(h.seats)) peak[c] = Math.max(peak[c] || 0, n);
+  const named = Object.keys(peak).filter(c => peak[c] >= 10)
+    .sort((a, b) => (a === parliament.government ? -1 : b === parliament.government ? 1 : peak[b] - peak[a]));
+  const series = [
+    ...named.map(c => ({ code: c, name: party[c]?.name || c, colour: party[c]?.colour || '#8a8f98', value: h => h.seats[c] || 0 })),
+    { code: 'OTHER', name: 'Other parties', colour: '#9aa1ab', value: h => Object.entries(h.seats).filter(([c]) => !named.includes(c)).reduce((s, [, n]) => s + n, 0) },
+    { code: 'VACANT', name: 'Vacant', colour: 'transparent', hollow: true, value: h => h.vacant || 0 },
+  ];
+  const W = 1000, H = 210, L = 40, R = 12, T = 10, B = 28;
+  const t0 = new Date(points[0].date).getTime();
+  const end = new Date(parliament.asOf > points[points.length - 1].date ? parliament.asOf : points[points.length - 1].date).getTime() + 86400000 * 30;
+  const x = d => L + (new Date(d).getTime() - t0) / (end - t0) * (W - L - R);
+  const total = 650;
+  const y = v => T + (1 - v / total) * (H - T - B);
+  const xs = points.map(h => x(h.date)).concat(x(new Date(end).toISOString().slice(0, 10)));
+  let base = points.map(() => 0);
+  const paths = series.map(s => {
+    const lo = base;
+    const hi = points.map((h, i) => lo[i] + s.value(h));
+    base = hi;
+    let d = '';
+    points.forEach((h, i) => { d += `${i ? 'L' : 'M'}${xs[i]},${y(hi[i])}H${xs[i + 1]}`; });
+    for (let i = points.length - 1; i >= 0; i--) d += `L${xs[i + 1]},${y(lo[i])}H${xs[i]}`;
+    return `<path d="${d}Z" fill="${esc(s.colour)}" class="${s.hollow ? 'hist-vacant' : 'hist-area'}"><title>${esc(s.name)}</title></path>`;
+  });
+  const years = [];
+  for (let yr = new Date(t0).getFullYear() + 1; new Date(`${yr}-01-01`).getTime() < end; yr++) years.push(yr);
+  const grid = [0, 326, 650].map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" class="hist-grid${v === 326 ? ' majority' : ''}"></line>
+    <text x="${L - 6}" y="${y(v) + 4}" text-anchor="end" class="hist-axis">${v}</text>`).join('');
+  const ticks = years.map(yr => `<text x="${x(`${yr}-01-01`)}" y="${H - 8}" text-anchor="middle" class="hist-axis">${yr}</text>`).join('');
+  const events = points.map((h, i) => `<g class="hist-event" data-i="${i}" tabindex="0" role="button" aria-label="${esc(fmtDate(h.date))}: ${esc(h.event || 'seats')}. Show the parliament on this date">
+      <line x1="${xs[i]}" x2="${xs[i]}" y1="${T}" y2="${H - B}"></line><rect x="${xs[i] - 6}" y="${T}" width="12" height="${H - B - T}" fill="transparent"></rect>
+      <circle cx="${xs[i]}" cy="${H - B}" r="4.5"></circle></g>`).join('');
+  box.innerHTML = `<div class="hist-legend">${series.filter(s => points.some(h => s.value(h))).map(s =>
+      `<span>${swatch(s.hollow ? 'var(--muted)' : s.colour, s.hollow)}${esc(s.name)}</span>`).join('')}</div>
+    <div class="hist-wrap"><svg viewBox="0 0 ${W} ${H}" class="hist" role="img" aria-label="Seats by party over time, ${points.length} changes since ${esc(fmtDate(points[0].date))}">
+      ${paths.join('')}${grid}${ticks}${events}</svg><div class="chamber-tip" role="tooltip" hidden></div></div>
+    <p class="hint">Each line is a declaration or a vacancy. Choose one to see the parliament on that date.</p>`;
+  const tip = box.querySelector('.chamber-tip');
+  const wrap = box.querySelector('.hist-wrap');
+  box.querySelectorAll('.hist-event').forEach(g => {
+    const h = points[Number(g.dataset.i)];
+    const show = () => {
+      const rows = series.map(s => [s, s.value(h)]).filter(([, v]) => v).map(([s, v]) => `${swatch(s.hollow ? 'var(--muted)' : s.colour, s.hollow)}${esc(s.name)} ${fmtNum(v)}`);
+      tip.innerHTML = `<strong>${esc(fmtDate(h.date))}</strong>${h.event ? `<br>${esc(h.event)}` : ''}<br>${rows.join('<br>')}`;
+      tip.hidden = false;
+      const gb = g.getBoundingClientRect();
+      const wb = wrap.getBoundingClientRect();
+      const left = gb.left - wb.left + gb.width / 2 + 10;
+      tip.style.left = `${left + tip.offsetWidth > wrap.clientWidth ? left - tip.offsetWidth - 20 : left}px`;
+      tip.style.top = '4px';
+    };
+    g.addEventListener('mouseenter', show);
+    g.addEventListener('focus', show);
+    g.addEventListener('mouseleave', () => { tip.hidden = true; });
+    g.addEventListener('blur', () => { tip.hidden = true; });
+    g.addEventListener('click', () => pick(h.date));
+    g.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(h.date); } });
+  });
+}
+
 // --- Router
 
 function route() {
@@ -779,6 +1025,10 @@ function route() {
   if (resource === 'account') {
     document.title = 'Account · Voter Register';
     return account();
+  }
+  if (resource === 'parliament') {
+    document.title = 'Parliament · Voter Register';
+    return parliamentView(params);
   }
   if (!RESOURCES[resource]) {
     main.innerHTML = '<div class="error">Page not found</div>';
