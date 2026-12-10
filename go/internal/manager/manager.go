@@ -142,6 +142,9 @@ func (m *Manager) Tick(ctx context.Context) error {
 	if err := m.cap(ctx, cfg); err != nil {
 		return fmt.Errorf("polling-day cap: %w", err)
 	}
+	if err := m.lockForecasts(ctx); err != nil {
+		return fmt.Errorf("lock forecasts: %w", err)
+	}
 	var processErr error
 	for i := 0; i < DaysPerTick; i++ {
 		more, err := m.processDay(ctx, cfg)
@@ -483,6 +486,18 @@ func (m *Manager) finishDay(ctx context.Context, day time.Time) error {
 }
 
 // cap slows the clock to pollingDayMaxRate from 18:00 the evening before polling day until the polls close (D6).
+// lockForecasts locks the forecasts of elections whose polling day has started, so the voting follows the saved one.
+func (m *Manager) lockForecasts(ctx context.Context) error {
+	n, err := db.Run(ctx, m.Pool, `
+        UPDATE sim_election_settings s SET locked = true, updated = clock_timestamp()
+        FROM elections e
+        WHERE e.id = s.election_id AND NOT s.locked AND (e.status <> 'SCHEDULED' OR e.election_date <= sim_today())`)
+	if n > 0 {
+		m.Log.Info("forecasts locked", "elections", n)
+	}
+	return err
+}
+
 func (m *Manager) cap(ctx context.Context, cfg simconfig.Config) error {
 	c, err := readClock(ctx, m.Pool)
 	if err != nil {

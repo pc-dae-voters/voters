@@ -9,6 +9,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -20,6 +21,7 @@ import (
 	"time"
 
 	"github.com/pc-dae-voters/voters/go/internal/db"
+	"github.com/pc-dae-voters/voters/go/internal/forecast"
 	"github.com/pc-dae-voters/voters/go/internal/health"
 	"github.com/pc-dae-voters/voters/go/internal/k8s"
 	"github.com/pc-dae-voters/voters/go/internal/lock"
@@ -79,6 +81,9 @@ func runManager(ctx context.Context, listen string, interval time.Duration, work
 		scaler = client
 	}
 	m := manager.New(pool, log, scaler, workerSet)
+	m.Project = func(ctx context.Context, electionID int, settings json.RawMessage) (any, error) {
+		return forecast.Project(ctx, pool, electionID, settings)
+	}
 	mux := http.NewServeMux()
 	m.Handle(mux)
 	mux.Handle("/", status.Handler())
