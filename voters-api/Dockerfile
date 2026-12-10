@@ -4,6 +4,8 @@ FROM maven:3.9-eclipse-temurin-21 AS build
 WORKDIR /src
 COPY pom.xml .
 COPY voters-api/pom.xml voters-api/
+# The root pom's other module, which Maven reads but doesn't build here
+COPY simulator/api/pom.xml simulator/api/
 # Download the dependencies in their own layer, so source changes don't download them again
 RUN mvn -B -q -pl voters-api -am dependency:go-offline
 COPY voters-api/src voters-api/src
