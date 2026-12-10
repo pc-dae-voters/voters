@@ -1,0 +1,102 @@
+> **Confidentiality:** Internal
+> **Document Status:** DRAFT - REVIEWED BY AI
+
+# The Go election manager and simulation engine
+
+One Go module, two binaries, sharing the database, clock and model code. They follow [docs/spec/elections.md](../docs/spec/elections.md), sections 8 to 10.
+
+| Binary | Image | Deployed as | What it does |
+| --- | --- | --- | --- |
+| `cmd/election-manager` | `voters-election-manager` | `election-manager` StatefulSet, one replica, [deploy/election-manager](../deploy/election-manager) | Opens, closes and declares elections on the virtual clock, records vacancies when sitting MPs die, and calls their by-elections on the fourth Thursday |
+| `cmd/sim-engine --mode=manager` | `voters-sim-engine` | `sim-manager` Deployment, [deploy/sim](../deploy/sim) | Splits the constituencies into ranges, scales the workers, creates each simulated day's tasks and totals them, caps the clock on polling day, locks forecasts, and projects seats for the simulator UI |
+| `cmd/sim-engine --mode=worker` | `voters-sim-engine` | `sim-worker` StatefulSet, scaled by the manager | Runs its range's daily tasks, the population changes and nominations, and casts the simulated ballots on polling day |
+
+Both managers hold a Postgres advisory lock, so a second replica waits. Every binary serves `/healthz`, `/readyz` and Prometheus `/metrics` on `--listen`.
+
+## Packages
+
+| Package | |
+| --- | --- |
+| `internal/db` | The connection pool from the `PG*` variables, and `Querier`, a pool, connection or transaction |
+| `internal/clock` | The virtual clock, `sim_now()` and `sim_today()` in `db/sim-clock.sql` |
+| `internal/lock` | The advisory lock |
+| `internal/elections`, `internal/vacancies` | The election manager's status changes, vacancies and by-elections |
+| `internal/simconfig` | `sim_config`, the settings the simulator UI edits |
+| `internal/shard` | Contiguous ranges of constituencies with roughly equal numbers of voters |
+| `internal/k8s` | Scales the worker StatefulSet through its scale subresource, from inside the cluster |
+| `internal/manager` | The sim manager's tick and its internal API, `GET /internal/status`, `POST /internal/reload` and `POST /internal/projection?electionId=` |
+| `internal/worker` | Claims a range's tasks with `FOR UPDATE SKIP LOCKED` and runs their steps in one transaction |
+| `internal/population` | Deaths, births, registration at 18, marriages and divorces, moves and immigrants |
+| `internal/nominations` | Candidates from the nomination deadline, section 9 |
+| `internal/forecast` | The forecast model, section 10.7, and the seat projection |
+| `internal/voting` | Polling-day ballots: `turnout × electors × the hourly profile`, each choice drawn from the forecast |
+| `internal/health` | The health and metrics endpoints |
+
+## Building and testing
+
+```bash
+cd go
+go build ./...
+go vet ./...
+go test ./...
+```
+
+The tests need no database: range planning, task claiming's pod ordinals, the forecast model, with golden values for fixed shares, the polling-day profile, nominations' rules and the population rates, with fixed seeds.
+
+The images are built from `go/Dockerfile` with the command as a build argument, by `bin/build-images.sh`:
+
+```bash
+./bin/build-images.sh --images voters-election-manager,voters-sim-engine
+```
+
+## Running locally
+
+Against a local database, with the `PG*` variables set, e.g. the kind cluster's database port-forwarded:
+
+```bash
+go run ./cmd/election-manager --listen :8081
+go run ./cmd/sim-engine --mode=manager --listen :8082
+go run ./cmd/sim-engine --mode=worker --shard 0 --listen :8083
+go run ./cmd/sim-engine --mode=worker --shard 1 --listen :8084
+```
+
+Outside a cluster the manager can't scale the workers, so start one worker for each of `sim_config`'s `workers.count`, with `--shard` set to 0, 1 and so on. In the cluster a worker's shard is the ordinal in its pod name.
+
+## How a simulated day runs
+
+1. The manager splits the constituencies into ranges when the worker count or the population changes, writes them to `sim_shards` with a new epoch, and scales the workers.
+2. For each day after `sim_clock.processed_date`, up to five a tick, it creates a task per range, with the range's share of the day's immigrants, and waits for the workers. A failed task is retried three times, then processing stops and the error shows in the simulator UI.
+3. Each worker runs its task's steps in one transaction: the population changes, then nominations. Postgres's `random()` is seeded from the day and range.
+4. The manager adds and removes users for the day's new adults and deaths, `sync_citizen_users`, records the totals in `sim_events`, and moves `processed_date` on.
+
+On a small database a day takes about a second. On polling day the clock runs no faster than `pollingDayMaxRate`, from 18:00 the evening before.
+
+## Known limitations
+
+- Marriages only match partners within a worker's range (D15).
+- The default death rates assume a realistic age structure. The loaders' synthetic people have ages spread evenly from 18 to 90, so about 3% of them die in a simulated year, and the population slowly falls. Lower `deaths.gompertzA` to compensate.
+- Days are processed one after another, about a second each on the kind cluster's data, so a large jump of the clock takes a while to catch up. The simulator UI shows the lag.
+
+---
+
+## Document Provenance
+
+| Field | Value |
+|---|---|
+| AI Involvement | Drafted |
+| AI Model | Claude Opus 5.5 (claude-opus-5-5) |
+| AI Platform | Claude Code, VS Code extension (Anthropic) |
+| Human Accountable | Paul Carlton |
+| Date of Generation | 10 December 2026 |
+| Document Status | DRAFT - REVIEWED BY AI |
+| Human Oversight Record | Unreviewed |
+| Personal Data Flag | No personal data. |
+| Intended Audience | Developers of the voters project |
+| Known Limitations | Describes release 0.1.0. Timings were measured on a 66,000-citizen local database. |
+| Confidentiality Classification | INTERNAL |
+| Version | 0.1.0 |
+
+| Ref | Document Title | Document Type | Author / Source | Date | Classification | How Used |
+|---|---|---|---|---|---|---|
+| IDR-001 | docs/spec/elections.md v0.2 | Specification | voters repository | 10 December 2026 | Internal | The behaviour described |
+| IDR-002 | go/ sources and test runs on a local database | Code File | voters repository | 10 December 2026 | Internal | The packages, commands and timings |

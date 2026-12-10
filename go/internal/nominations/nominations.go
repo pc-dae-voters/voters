@@ -67,6 +67,8 @@ type previous struct {
 }
 
 // Run nominates candidates in the constituencies' contests whose nominations are open on the day, returning how many.
+// The election may already be OPEN when the days are processed behind the clock, e.g. after it was advanced; voting
+// waits for them, see the voting package.
 func Run(ctx context.Context, tx pgx.Tx, day time.Time, constituencies []int, cfg simconfig.Config) (int, error) {
 	daysBefore := cfg.Int("nominations.daysBefore", 19)
 	autoFill := cfg.String("nominations.autoFill", "NATIONAL_AND_BY_ELECTION")
@@ -75,7 +77,7 @@ func Run(ctx context.Context, tx pgx.Tx, day time.Time, constituencies []int, cf
 	}
 	rows, err := tx.Query(ctx, `
         SELECT ct.id, ct.constituency_id, e.id, e.type FROM contests ct
-        JOIN elections e ON e.id = ct.election_id AND e.status = 'SCHEDULED'
+        JOIN elections e ON e.id = ct.election_id AND e.status IN ('SCHEDULED', 'OPEN')
         WHERE ct.constituency_id = ANY($1) AND $2::date >= e.election_date - $3::int AND $2::date < e.election_date
           AND NOT EXISTS (SELECT 1 FROM candidates c WHERE c.contest_id = ct.id AND c.nominated_by = 'simulator' AND c.party_code <> 'INVALID')
         ORDER BY ct.id`, constituencies, day, daysBefore)

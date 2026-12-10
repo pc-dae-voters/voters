@@ -52,6 +52,17 @@ func (m *Manager) Tick(ctx context.Context) (deaths, byElections int, err error)
 	if deaths > 0 {
 		m.Log.Info("members died, their seats are vacant", "count", deaths)
 	}
+	// A declared election that didn't fill the seat, e.g. no one stood, leaves it vacant: call another
+	n, err = db.Run(ctx, m.Pool, `
+        UPDATE vacancies v SET by_election_id = NULL
+        FROM elections e
+        WHERE e.id = v.by_election_id AND e.status = 'DECLARED' AND v.filled_on IS NULL`)
+	if err != nil {
+		return deaths, 0, fmt.Errorf("unfilled vacancies: %w", err)
+	}
+	if n > 0 {
+		m.Log.Warn("elections declared without filling their seats, calling new ones", "count", n)
+	}
 	rows, err := m.Pool.Query(ctx, `
         SELECT v.id, v.constituency_id, k.name, v.vacated_on, sim_today()
         FROM vacancies v JOIN constituencies k ON k.id = v.constituency_id

@@ -112,6 +112,8 @@ func (v *Voter) Vote(ctx context.Context, shard int, constituencies []int, cfg s
         FROM contests ct JOIN elections e ON e.id = ct.election_id AND e.status = 'OPEN'
         WHERE ct.constituency_id = ANY($1) AND e.election_date = sim_now()::date
           AND sim_now()::time >= e.polls_open AND sim_now()::time < e.polls_close
+          -- Not until the days before polling day are processed, so the candidates are nominated
+          AND (SELECT processed_date FROM sim_clock WHERE id = 1) >= e.election_date - 1
         ORDER BY ct.id`, constituencies)
 	if err != nil {
 		return 0, err
@@ -194,7 +196,12 @@ func (v *Voter) forecast(ctx context.Context, electionID int, cfg simconfig.Conf
 	v.mu.Lock()
 	v.elections[electionID] = e
 	v.mu.Unlock()
-	v.Log.Info("polling day forecast loaded", "election", electionID, "contests", len(in.Contests))
+	winners := map[string]int{}
+	for _, r := range e.results {
+		winners[r.Winner]++
+	}
+	v.Log.Info("polling day forecast loaded", "election", electionID, "contests", len(in.Contests), "settings", s,
+		"projectedWinners", winners)
 	return e, nil
 }
 
