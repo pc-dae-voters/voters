@@ -118,15 +118,17 @@ func Load(ctx context.Context, q db.Querier, e Election, cfg simconfig.Config) (
 		return nil, err
 	}
 
-	// Each constituency's latest declared result before this election, by party
+	// Each constituency's latest declared result that elected someone before this election, by party
 	rows, err = q.Query(ctx, `
         WITH base AS (
             SELECT DISTINCT ON (ct.constituency_id) ct.constituency_id, ct.id AS contest_id, ct.winner_candidate_id
             FROM contests ct
             JOIN elections e ON e.id = ct.election_id AND e.status = 'DECLARED' AND e.id <> $1 AND e.election_date < $2
             WHERE ct.constituency_id IN (SELECT constituency_id FROM contests WHERE election_id = $1)
+              -- Not one that elected no one, e.g. no one stood
+              AND ct.winner_candidate_id IS NOT NULL
             ORDER BY ct.constituency_id, e.election_date DESC, ct.id DESC)
-        SELECT b.constituency_id, c.party_code, COALESCE(sum(c.votes), 0), bool_or(c.id = b.winner_candidate_id)
+        SELECT b.constituency_id, c.party_code, COALESCE(sum(c.votes), 0), COALESCE(bool_or(c.id = b.winner_candidate_id), false)
         FROM base b JOIN candidates c ON c.contest_id = b.contest_id
         GROUP BY b.constituency_id, c.party_code`, e.ID, e.Date)
 	if err != nil {

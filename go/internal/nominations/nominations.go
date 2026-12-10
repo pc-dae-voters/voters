@@ -112,12 +112,12 @@ func Run(ctx context.Context, tx pgx.Tx, day time.Time, constituencies []int, cf
 }
 
 func nominate(ctx context.Context, tx pgx.Tx, day time.Time, c contest) (int, error) {
-	// The previous candidates, from the constituency's latest declared contest
+	// The previous candidates, from the constituency's latest declared contest that elected someone
 	rows, err := tx.Query(ctx, `
         SELECT k.party_code, k.citizen_id FROM candidates k
         WHERE k.contest_id = (
             SELECT ct.id FROM contests ct JOIN elections e ON e.id = ct.election_id AND e.status = 'DECLARED'
-            WHERE ct.constituency_id = $1 AND e.id <> $2
+            WHERE ct.constituency_id = $1 AND e.id <> $2 AND ct.winner_candidate_id IS NOT NULL
               AND e.election_date < (SELECT election_date FROM elections WHERE id = $2)
             ORDER BY e.election_date DESC, ct.id DESC LIMIT 1)
           AND k.party_code <> 'INVALID'
