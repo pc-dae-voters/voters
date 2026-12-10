@@ -8,6 +8,7 @@ kind: Kustomization
 resources:
   - ../api
   - ../election-manager
+  - ../sim
   - ../../debug
 patches:
   - target:
@@ -20,6 +21,20 @@ patches:
   - target:
       kind: StatefulSet
       name: election-manager
+    patch: |
+      - op: replace
+        path: /spec/template/spec/containers/0/env/0/value
+        value: voters-db.${dnsSuffix}
+  - target:
+      kind: Deployment
+      name: sim-manager
+    patch: |
+      - op: replace
+        path: /spec/template/spec/containers/0/env/0/value
+        value: voters-db.${dnsSuffix}
+  - target:
+      kind: StatefulSet
+      name: sim-worker
     patch: |
       - op: replace
         path: /spec/template/spec/containers/0/env/0/value

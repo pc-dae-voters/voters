@@ -1,0 +1,189 @@
+// The simulation engine, see docs/spec/elections.md section 10, one binary in two modes:
+//
+//	--mode=manager  one replica, holding an advisory lock: assigns the workers' ranges and scales the sim-worker
+//	                StatefulSet, runs the simulated days and the polling-day cap, and serves the internal API for sim-api
+//	--mode=worker   a pod of the sim-worker StatefulSet: runs its range's daily tasks and casts simulated votes
+//
+// Both serve /healthz, /readyz and /metrics.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/pc-dae-voters/voters/go/internal/db"
+	"github.com/pc-dae-voters/voters/go/internal/health"
+	"github.com/pc-dae-voters/voters/go/internal/k8s"
+	"github.com/pc-dae-voters/voters/go/internal/lock"
+	"github.com/pc-dae-voters/voters/go/internal/manager"
+	"github.com/pc-dae-voters/voters/go/internal/worker"
+)
+
+var version = "dev"
+
+func main() {
+	mode := flag.String("mode", "", "manager or worker")
+	listen := flag.String("listen", ":8080", "address for the internal API, /healthz, /readyz and /metrics")
+	interval := flag.Duration("interval", time.Second, "time between ticks")
+	workerSet := flag.String("worker-statefulset", "sim-worker", "the worker StatefulSet the manager scales")
+	shardFlag := flag.Int("shard", -1, "the worker's shard, by default the ordinal in the pod's name")
+	flag.Parse()
+	log := slog.New(slog.NewJSONHandler(os.Stdout, nil)).With("mode", *mode)
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	var err error
+	switch *mode {
+	case "manager":
+		err = runManager(ctx, *listen, *interval, *workerSet, log)
+	case "worker":
+		err = runWorker(ctx, *listen, *interval, *shardFlag, log)
+	default:
+		err = fmt.Errorf("--mode must be manager or worker")
+	}
+	if err != nil {
+		log.Error("sim-engine stopped", "error", err)
+		os.Exit(1)
+	}
+}
+
+func serve(listen string, mux *http.ServeMux, log *slog.Logger) func() {
+	server := &http.Server{Addr: listen, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	go func() {
+		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Error("http server", "error", err)
+		}
+	}()
+	return func() { _ = server.Shutdown(context.Background()) }
+}
+
+func runManager(ctx context.Context, listen string, interval time.Duration, workerSet string, log *slog.Logger) error {
+	status := health.New("sim_manager", time.Minute)
+	pool, err := db.Open(ctx, 4, 10*time.Minute)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+
+	var scaler manager.Scaler
+	if client, err := k8s.InCluster(); err != nil {
+		log.Warn("not scaling the workers", "reason", err)
+	} else {
+		scaler = client
+	}
+	m := manager.New(pool, log, scaler, workerSet)
+	mux := http.NewServeMux()
+	m.Handle(mux)
+	mux.Handle("/", status.Handler())
+	defer serve(listen, mux, log)()
+	log.Info("sim manager started", "version", version)
+
+	var held *lock.Lock
+	defer func() {
+		if held != nil {
+			held.Release(context.Background())
+		}
+	}()
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		if held == nil {
+			held, err = lock.TryAcquire(ctx, pool, "voters-sim-manager")
+			if err != nil {
+				log.Warn("advisory lock", "error", err)
+			} else if held != nil {
+				log.Info("this replica is the sim manager")
+			}
+		} else if err := held.Check(ctx); err != nil {
+			log.Warn("lost the advisory lock's connection", "error", err)
+			held = nil
+		}
+		m.SetLeader(held != nil)
+		status.Set("leader", map[bool]float64{true: 1, false: 0}[held != nil])
+		if held == nil {
+			status.Tick()
+		} else if err := m.Tick(ctx); err != nil {
+			log.Error("tick", "error", err)
+			status.Add("errors_total", 1)
+			// Processing stopped on failed tasks is shown in the status, the manager itself is healthy
+			status.Tick()
+		} else {
+			st := m.Status()
+			status.Set("lag_days", float64(st.LagDays))
+			status.Set("workers", float64(st.Workers))
+			status.Tick()
+		}
+		select {
+		case <-ctx.Done():
+			log.Info("sim manager stopping")
+			return nil
+		case <-ticker.C:
+		case <-m.Reloaded():
+		}
+	}
+}
+
+func runWorker(ctx context.Context, listen string, interval time.Duration, shardFlag int, log *slog.Logger) error {
+	shard := shardFlag
+	if shard < 0 {
+		hostname, _ := os.Hostname()
+		n, err := worker.Ordinal(hostname)
+		if err != nil {
+			return fmt.Errorf("give --shard or run in the StatefulSet: %w", err)
+		}
+		shard = n
+	}
+	log = log.With("shard", shard)
+	status := health.New("sim_worker", 5*time.Minute)
+	pool, err := db.Open(ctx, 4, 10*time.Minute)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	mux := http.NewServeMux()
+	mux.Handle("/", status.Handler())
+	defer serve(listen, mux, log)()
+	log.Info("sim worker started", "version", version)
+
+	w := &worker.Worker{Pool: pool, Log: log, Shard: shard, Steps: steps(log), Vote: voter(pool, log)}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		res, err := w.Tick(ctx)
+		if err != nil {
+			log.Error("tick", "error", err)
+			status.Add("errors_total", 1)
+		}
+		if res.Task != nil && err == nil {
+			status.Add("tasks_total", 1)
+			for k, v := range res.Counts {
+				status.Add("events_"+k+"_total", float64(v))
+			}
+		}
+		status.Add("votes_total", float64(res.Votes))
+		status.Set("assigned", map[bool]float64{true: 1, false: 0}[res.Assigned])
+		status.Tick()
+		// Straight on to the next task while catching up
+		if res.Task != nil && err == nil {
+			select {
+			case <-ctx.Done():
+				return nil
+			default:
+				continue
+			}
+		}
+		select {
+		case <-ctx.Done():
+			log.Info("sim worker stopping")
+			return nil
+		case <-ticker.C:
+		}
+	}
+}

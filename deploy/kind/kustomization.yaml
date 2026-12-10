@@ -7,5 +7,6 @@ kind: Kustomization
 resources:
   - ../api
   - ../election-manager
+  - ../sim
   - voters-db.yaml
   - voters-loader.yaml
