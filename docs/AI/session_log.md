@@ -288,3 +288,27 @@ parliament section with its rules, API and screen. Four decisions are open, D12 
 docs/spec/elections-plan.md as twelve phases, the parliament screen its own phase. No code changed.
 
 **Files modified:** docs/spec/elections.md, docs/spec/elections-plan.md, docs/AI/session_log.md
+
+## 2026-12-10 - Elections, the parliament and the simulator, 0.1.0
+
+**Request:** Agreed D1 to D15. Implement all the phases of docs/spec/elections-plan.md on the existing pull request
+branch, deploy and test them on the kind cluster, and deploy them to the EKS cluster created with
+`setup.sh --kind --target eks`, pushing the images to Docker Hub.
+
+**Response:** Built the phases as committed on the branch: the virtual clock; the elections schema and the 2024 results;
+the elections, parliament and ballot API; the Go election manager; the parliament screen with the Westminster
+chamber; the elections pages and ballot in the voters UI; the simulation engine's manager and workers; the simulator
+API and React UI; the forecast model, projections, nominations and polling-day voting; and the population changes.
+Released 0.1.0: images in the kind registry and multi-platform on Docker Hub, the aws-eks-voters apps on 0.1.0.
+Tested on kind end to end: a sitting MP's death, the vacancy, the by-election on the fourth Thursday, nominations,
+voting through the day by the forecast, the declaration and the parliament. Testing found and fixed: the ranges weren't
+planned on a new database; advancing the clock past a nomination deadline skipped nominations and voted before there
+were candidates; a by-election that elected no one left the seat vacant for good and broke the next forecast; a
+contest with no votes elected someone by lot. Loaded the full data into the new RDS database with bin/setup-aws.sh.
+Added go/README.md and simulator/README.md, and updated the README, CLAUDE.md, deploy/kind/README.md,
+access-control.md and the spec, v0.3, with implementation notes.
+
+**Files modified:** db/, go/, simulator/, voters-api/, deploy/, bin/build-images.sh, bin/upgrade-db.sh, README.md,
+CLAUDE.md, go/README.md, simulator/README.md, deploy/kind/README.md, docs/spec/elections.md,
+docs/spec/access-control.md, docs/AI/session_log.md; aws-eks-voters: local-cluster and target-cluster
+apps/inputs/apps.yaml

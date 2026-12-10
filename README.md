@@ -16,6 +16,8 @@ This repo is designed to be used in two modes:
 - **Loads reference data** (constituencies, postcodes, names, places, addresses) from CSVs.
 - **Generates synthetic people** (births, marriages, divorces, etc.) and **registers voters**.
 - Optionally runs a **REST API** for querying/updating the dataset (`voters-api/`).
+- Holds **parliamentary elections**: the 2024 general election's results, sitting MPs, vacancies and by-elections, voting, and the parliament's chamber, see [docs/spec/elections.md](docs/spec/elections.md).
+- Runs a **simulator** on a virtual clock: the population is born, registers, marries, moves and dies, and votes on polling day by a forecast you set, see [simulator/README.md](simulator/README.md) and [go/README.md](go/README.md).
 
 ## Repository layout
 
@@ -36,10 +38,17 @@ This repo is designed to be used in two modes:
   - `requirements.txt`: Python deps for loaders
 - `voters-api/`
   - Spring Boot REST API and web UI, see [voters-api/README.md](voters-api/README.md) for the endpoints and using them with curl
+- `go/`
+  - The Go election manager and simulation engine, one module, see [go/README.md](go/README.md)
+- `simulator/`
+  - The simulator's React UI and Spring Boot API, see [simulator/README.md](simulator/README.md)
+- `deploy/`
+  - Kubernetes manifests: `api`, `election-manager` and `sim`, used by `kind`, with the database and loader, and by `eks`, with RDS
 - `voters-cli/`
   - Command line client for the API, see [voters-cli/README.md](voters-cli/README.md), `bin/voters-cli.sh --kind` or `--eks` runs it against a cluster
 - `docs/spec/`
   - `design.md`: the access control design, `access-control.md`: how it's implemented
+  - `elections.md`: elections, the parliament and the simulator, `elections-plan.md`: how they were built
 
 ## Data inputs
 
@@ -99,7 +108,7 @@ Or see `voters-api/README.md` for `mvn spring-boot:run`, Swagger/OpenAPI, etc. T
 
 ## Quick start (kind)
 
-The database, API and web UI can be deployed to a kind cluster, with a subset of the data, using GitOps from the [aws-eks-voters](https://github.com/pc-dae-gitops/aws-eks-voters) cluster repository's `local-cluster/apps/inputs/apps.yaml`. Build the images with `./bin/build-images.sh`, see [deploy/kind/README.md](deploy/kind/README.md).
+The database, API and web UI, the election manager and the simulator can be deployed to a kind cluster, with a subset of the data, using GitOps from the [aws-eks-voters](https://github.com/pc-dae-gitops/aws-eks-voters) cluster repository's `local-cluster/apps/inputs/apps.yaml`. Build the images with `./bin/build-images.sh`, see [deploy/kind/README.md](deploy/kind/README.md).
 
 ## Quick start (AWS)
 
@@ -192,13 +201,16 @@ kubectl annotate terraform -n flux-system ${tf} --overwrite reconcile.fluxcd.io/
 
 The cluster repository's `target-cluster/apps/inputs/apps.yaml` deploys the `voters` app, the `deploy/eks` folder, to the `voters` namespace: the API and web UI at `https://voters.<ingress domain>`, using the RDS database, and the `voters-debug` pod, see below. The ingress domain is the EKS cluster's `dnsSuffix`, e.g. `<load balancer IP>.nip.io`, and the certificate is signed by the cluster repository's CA. Both use the database's password in the `voters-db` secret, the app's secret in `apps.yaml`, set from the `VOTERS_PGPASSWORD` environment variable, the other connection details are known, see below. The API's `PGHOST` is set to `voters-db.<ingress domain>` by `deploy/eks`.
 
-The `voters-api` image is on Docker Hub, `docker.io/paulcarltondae/voters-api`, the app's `votersRegistry` config. The EKS nodes are amd64, so build a multi-platform image. After changing the code, push it, with a new tag in `voters-api/pom.xml` or `--restart` with the EKS cluster's kubeconfig:
+The app also runs the election manager and the simulator: the simulator UI is at `https://voters.<ingress domain>/simulator/`, see [simulator/README.md](simulator/README.md).
+
+The images are on Docker Hub, `docker.io/paulcarltondae/voters-api`, `voters-election-manager`, `voters-sim-engine` and `voters-sim-api`, the app's `votersRegistry` config. The EKS nodes are amd64, so build multi-platform images. After changing the code, push them, with a new tag in `voters-api/pom.xml`, or the same tag and `--restart` with the EKS cluster's kubeconfig:
 
 ```bash
-./bin/build-images.sh --registry docker.io/paulcarltondae --platform linux/amd64,linux/arm64 --images voters-api
+./bin/build-images.sh --registry docker.io/paulcarltondae --platform linux/amd64,linux/arm64 \
+    --images voters-api,voters-election-manager,voters-sim-engine,voters-sim-api
 ```
 
-The `deploy/api` folder has the API's manifests, used by `deploy/eks` and `deploy/kind`.
+A database loaded before a release that adds tables needs them added: run `bin/upgrade-db.sh` in the `voters-debug` pod, or on the manager VM. It only adds what's missing, so it can be run again. The `deploy/api` folder has the API's manifests, `deploy/election-manager` and `deploy/sim` the election manager's and simulator's, used by `deploy/eks` and `deploy/kind`.
 
 Users must sign in, the administrator, `admin`, with the `voters-db` secret's `ADMIN_PASSWORD`, if the app's secret in `apps.yaml` has it, otherwise with the random password the API logs when it first starts, `kubectl logs -n voters deploy/voters-api | grep 'administrator user'`. Paul Carlton, `paul.carlton`, a test person in the data folder's `test-people.json`, is also an administrator, see [docs/spec/access-control.md](docs/spec/access-control.md#test-people).
 
@@ -404,6 +416,10 @@ It suspends the `voters-infra` Kustomization and deletes the `Terraform` objects
 - **API (`voters-api/`)**
   - Spring Boot + JPA on top of the same Postgres schema.
   - Intended for demos and downstream apps that want a clean REST interface.
+- **Election manager (`go/cmd/election-manager`)**
+  - Opens, closes and declares elections on the virtual clock, and calls by-elections when sitting MPs die.
+- **Simulator (`simulator/`, `go/cmd/sim-engine`)**
+  - A React UI and Java API to set the clock, rates and election forecasts; a Go manager that splits the constituencies among a StatefulSet of workers, which run each simulated day's life events and cast the polling-day votes.
 
 ### Database connection strategy
 

@@ -53,9 +53,11 @@ The API caches the roles, scopes and constituencies for a minute.
 | `locations` | Yes | `addresses`, `postcodes`, `places`, `constituencies`, `countries`, all operations |
 | `citizens` | National only | `citizens`, `citizen-changes`, `citizen-statuses`, `first-names`, `surnames`, all operations, `deaths`, update |
 | `users` | Yes | `users`, all operations, `GRANT` and `REVOKE` |
-| `reference` | National only | `constituencies`, `countries`, `places`, `first-names`, `surnames`, `citizen-statuses`, read. Its default role, `READ`, is given to every signed in user |
+| `reference` | National only | `constituencies`, `countries`, `places`, `first-names`, `surnames`, `citizen-statuses`, and `parties`, `elections`, `contests`, `candidates`, `vacancies` and `parliament`, read. Its default role, `READ`, is given to every signed in user |
+| `elections` | Yes | `elections`, `parties`, `candidates`, all operations, `contests`, `vacancies`, read. Elections and parties are in no constituency, so only national roles manage them; a constituency's roles manage its contests' candidates |
+| `simulator` | National only | `simulator`, read and update: the simulator's clock, workers, rates, forecasts and exclusions, checked by `sim-api`, see [simulator/README.md](../../simulator/README.md) |
 
-`deaths` is recording a citizen's death, `PUT /api/citizens/{id}/deceased`. A user's role only allows an operation on a resource if the scope allows it too, e.g. `ADMIN` in `voters` only lets them read citizens.
+Voting needs no role: a citizen who can vote in a contest votes as themselves, `POST /api/ballot`, see [elections.md](elections.md) section 7.3. `deaths` is recording a citizen's death, `PUT /api/citizens/{id}/deceased`. A user's role only allows an operation on a resource if the scope allows it too, e.g. `ADMIN` in `voters` only lets them read citizens.
 
 ## Users' contexts
 

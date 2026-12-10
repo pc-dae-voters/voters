@@ -35,14 +35,16 @@ It builds on the existing schema (`db/*.sql`), loaders (`db/load-*.py`), the API
 | — | `constituencies` does not get a `gss_code` column. The results loader matches the GSS codes through `parl_constituencies_2025.csv` (section 6.2). |
 | — | A vacancy is recorded, and a by-election called automatically, when a sitting MP dies. An admin simulates a resignation by scheduling a by-election (section 8.3). |
 
-### 1.2 Still to confirm
+### 1.2 Agreed after v0.2
 
-| # | Question | Recommended | Alternative |
-|---|---|---|---|
-| D12 | Where does the new codebase live? | In the voters repository, in new top-level folders: `election-manager/` and `simulator/{engine,api,ui}`. The Go parts share one module, `go/`, so they can share the database and clock code, but build separate images. Keeping them with `db/*.sql` keeps schema changes in one pull request. | A separate repository, for example `pc-dae-voters/voters-simulator`, which would have to track the schema in the voters repository. |
-| D13 | Should the simulator also fill in candidates for national elections an admin schedules, or only for by-elections? | Both. At the nomination deadline it adds the parties that stood in the constituency last time and aren't already standing. Candidates an admin adds are kept. | By-elections only. |
-| D14 | How are the simulator UI and API reached? | On the same host as the voters UI: `/simulator/` for the UI and `/api/simulator/**` for its API. The browser then shares the voters sign-in token, with no CORS configuration. | A separate host, for example `voters-sim.<domain>`, with its own sign-in. |
-| D15 | Marriages, when work is split across workers. | A worker matches partners within its own range of constituencies. Ranges are large (650 constituencies across a handful of workers), so this is barely noticeable. | A cross-worker matching step in the manager. |
+The recommended options were agreed.
+
+| # | Decision |
+|---|---|
+| D12 | Where does the new codebase live? In the voters repository, in new top-level folders: `election-manager/` and `simulator/{engine,api,ui}`. The Go parts share one module, `go/`, so they can share the database and clock code, but build separate images. Keeping them with `db/*.sql` keeps schema changes in one pull request. |
+| D13 | Should the simulator also fill in candidates for national elections an admin schedules, or only for by-elections? Both. At the nomination deadline it adds the parties that stood in the constituency last time and aren't already standing. Candidates an admin adds are kept. |
+| D14 | How are the simulator UI and API reached? On the same host as the voters UI: `/simulator/` for the UI and `/api/simulator/**` for its API. The browser then shares the voters sign-in token, with no CORS configuration. |
+| D15 | Marriages, when work is split across workers. A worker matches partners within its own range of constituencies. Ranges are large (650 constituencies across a handful of workers), so this is barely noticeable. |
 
 ## 2. Scope
 
@@ -551,6 +553,20 @@ A link in the main navigation, visible to every signed-in user.
 
 ---
 
+## 15. Implementation notes (release 0.1.0)
+
+Built as planned, with these details settled during implementation and testing:
+
+- **Layout.** The Go code is in `go/`, with `cmd/election-manager` and `cmd/sim-engine`, and the simulator's UI and API in `simulator/ui` and `simulator/api` (D12).
+- **Polls.** Voting, simulated or not, is allowed from `polls_open` until `polls_close`; the election manager closes the election at `polls_close` and declares it after counting.
+- **No valid votes.** A contest with no candidates, or no valid votes, elects no one. Its seat stays vacant and the election manager calls another by-election, dated as in 8.3 from the day it notices.
+- **Clock jumps.** The election manager follows the clock, but the simulator processes days behind it after the clock is advanced. Nominations therefore also run while the election is `OPEN`, and simulated voting waits until every day before polling day has been processed. Advancing the clock over a polling day skips its simulated voting, and the contest elects no one.
+- **Forecast baselines.** A constituency's baseline, and the candidates nominations carry forward, come from its latest declared contest that elected someone.
+- **New parties.** A standing party with no baseline that has its own target share in the forecast stands at that share; the others split `OTHER`, as in 10.7.
+- **Locking.** `sim-manager` locks a forecast when polling day starts, and the workers load it once, logging the projected winners.
+- **Speed.** The manager processes up to five days a tick and waits up to two seconds for the workers, so catching up runs at about a day a second on the kind cluster's data.
+- **Population.** The death rates assume a realistic age structure; the loaders' people have ages spread evenly from 18 to 90, so about 3% die in a simulated year. `deaths.gompertzA` can be lowered.
+
 ## Document Provenance
 
 ### AI Generation Disclosure
@@ -563,12 +579,12 @@ A link in the main navigation, visible to every signed-in user.
 | Human Accountable | Paul Carlton |
 | Date of Generation | 10 December 2026 |
 | Document Status | DRAFT - UNDER REVIEW BY HUMANS |
-| Human Oversight Record | Decisions D1 to D11 reviewed and set by Paul Carlton on 10 December 2026. The rest of v0.2 is unreviewed. |
+| Human Oversight Record | Decisions D1 to D15 reviewed and agreed by Paul Carlton on 10 December 2026. The rest is unreviewed. |
 | Personal Data Flag | No personal data in this document. The system stores MPs' names from published 2024 results, with invented personal details, on a single private machine (D10). |
 | Intended Audience | The voters project owner, for approval, and developers implementing it. |
-| Known Limitations | Rates, profile weights and colours are approximate. Capacity at 1,000,000 or more citizens is unmeasured. D12 to D15 are open. |
+| Known Limitations | Rates, profile weights and colours are approximate. Capacity at 1,000,000 or more citizens is unmeasured. |
 | Confidentiality Classification | INTERNAL |
-| Version | v0.2 |
+| Version | v0.3 |
 
 ### Input Document Register
 

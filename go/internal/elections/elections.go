@@ -140,7 +140,8 @@ type Candidate struct {
 }
 
 // Winner is the candidate with the most votes, apart from INVALID, a tie decided by lot, seeded by the contest so the
-// result is the same if the declaration is repeated. ok is false if there's no valid candidate, tie if there was a tie.
+// result is the same if the declaration is repeated. ok is false if there are no valid candidates or votes, tie if there
+// was a tie.
 func Winner(contestID int, candidates []Candidate) (winner Candidate, tie bool, ok bool) {
 	var top []Candidate
 	for _, c := range candidates {

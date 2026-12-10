@@ -3,13 +3,16 @@
 
 # Voters on a kind cluster
 
-The manifests in this folder deploy the voters database, API and web UI to a kind cluster created by the [mac-k8s](https://github.com/pc-dae-gitops/mac-k8s) scripts, with a subset of the data, as the `voters` app in the [aws-eks-voters](https://github.com/pc-dae-gitops/aws-eks-voters) cluster repository's `local-cluster/apps/inputs/apps.yaml`.
+The manifests in this folder deploy the voters database, API and web UI, the election manager and the simulator to a kind cluster created by the [mac-k8s](https://github.com/pc-dae-gitops/mac-k8s) scripts, with a subset of the data, as the `voters` app in the [aws-eks-voters](https://github.com/pc-dae-gitops/aws-eks-voters) cluster repository's `local-cluster/apps/inputs/apps.yaml`.
 
 | Object | Image | Description |
 | --- | --- | --- |
 | `voters-db` StatefulSet and Service | `voters-db`, `db/Dockerfile` | PostgreSQL 16, the tables are created from `db/*.sql` when its data volume is first initialised |
 | `voters-api` Deployment, Service and Ingress | `voters-api`, `voters-api/Dockerfile` | The API and web UI at `https://voters.<dnsSuffix>`, e.g. `https://voters.kubernetes.local.internal`, from `deploy/api`, which the EKS cluster's `deploy/eks` uses too |
-| `voters-loader` Job | `voters-loader`, `db/loader.Dockerfile` | Runs `bin/load-data.sh` with the data subset in the image, if the `voters` table is empty, see `bin/kind-load-data.sh` |
+| `voters-loader` Job | `voters-loader`, `db/loader.Dockerfile` | Runs `bin/load-data.sh` with the data subset in the image, if the `voters` table is empty, see `bin/kind-load-data.sh`. If the data is already loaded it brings the schema up to date and loads the elections, `bin/load-elections.sh` |
+| `election-manager` StatefulSet | `voters-election-manager`, `go/Dockerfile` | Opens, closes and declares elections, and calls by-elections, from `deploy/election-manager`, see [go/README.md](../../go/README.md) |
+| `sim-manager` Deployment and `sim-worker` StatefulSet | `voters-sim-engine`, `go/Dockerfile` | The simulation, from `deploy/sim`. The manager scales the workers to the simulator's worker count, default 2 |
+| `sim-api` Deployment and Service | `voters-sim-api`, `simulator/Dockerfile` | The simulator UI and API at `https://voters.<dnsSuffix>/simulator/`, from `deploy/sim`, see [simulator/README.md](../../simulator/README.md) |
 
 ## Images
 
@@ -19,7 +22,9 @@ The images are not published, build them and push them to the kind cluster's loc
 ./bin/build-images.sh
 ```
 
-The image tag is the `voters-api` version in `voters-api/pom.xml`. `--restart` restarts the `voters-api` deployment to use the new image.
+The image tag is the `voters-api` version in `voters-api/pom.xml`. `--restart` deletes the pods that use the built images, so they start with them; not `kubectl rollout restart`, which Flux undoes. `--images` builds some of them, e.g. `--images voters-sim-engine --restart`.
+
+A new tag recreates the `voters-loader` Job, which brings a loaded database's schema up to date. A StatefulSet's pod stuck pulling an image that wasn't pushed yet isn't replaced when the tag changes: delete it, e.g. `kubectl delete pod -n voters election-manager-0`.
 
 The loaders insert a row at a time, so the full data takes hours to load. The `voters-loader` image has a subset of the data in `../data`, the folder `bin/setup-aws.sh` uploads to the manager VM, use `--data-folder` to use another folder:
 
