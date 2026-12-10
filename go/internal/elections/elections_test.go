@@ -7,6 +7,9 @@ func TestWinner(t *testing.T) {
 	if w, tie, ok := Winner(7, candidates); !ok || tie || w.ID != 2 {
 		t.Errorf("Winner = %v tie %v ok %v, want LAB, the most valid votes, without a tie", w, tie, ok)
 	}
+	if _, _, ok := Winner(7, []Candidate{{1, "CON", 0}, {2, "LAB", 0}, {3, "INVALID", 0}}); ok {
+		t.Error("elected with no votes")
+	}
 	if _, _, ok := Winner(7, []Candidate{{1, "INVALID", 3}}); ok {
 		t.Error("a contest with only INVALID has no winner")
 	}

@@ -154,7 +154,8 @@ func Winner(contestID int, candidates []Candidate) (winner Candidate, tie bool, 
 			top = append(top, c)
 		}
 	}
-	if len(top) == 0 {
+	if len(top) == 0 || top[0].Votes == 0 {
+		// No candidates, or no valid votes, e.g. the clock was advanced over polling day: no one is elected
 		return Candidate{}, false, false
 	}
 	if len(top) == 1 {
@@ -208,7 +209,7 @@ func (m *Manager) declare(ctx context.Context, tx pgx.Tx, id int) error {
 	for _, contest := range order {
 		winner, tie, ok := Winner(contest, contests[contest])
 		if !ok {
-			m.Log.Warn("contest has no candidates, the seat stays vacant", "election", name, "contest", contest)
+			m.Log.Warn("contest has no candidates or no valid votes, no one is elected", "election", name, "contest", contest)
 			continue
 		}
 		if tie {
