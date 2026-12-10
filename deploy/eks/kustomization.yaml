@@ -39,3 +39,10 @@ patches:
       - op: replace
         path: /spec/template/spec/containers/0/env/0/value
         value: voters-db.${dnsSuffix}
+  - target:
+      kind: Deployment
+      name: sim-api
+    patch: |
+      - op: replace
+        path: /spec/template/spec/containers/0/env/0/value
+        value: voters-db.${dnsSuffix}

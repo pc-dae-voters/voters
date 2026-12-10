@@ -1,0 +1,102 @@
+# The simulator's API and web UI, the voters-sim-api image, see simulator/Dockerfile, at
+# https://voters.${dnsSuffix}/simulator and /api/simulator, paths of voters-api's Ingress. Users sign in to voters-api,
+# which sim-api asks who a token belongs to, and need the simulator scope's roles. It changes the virtual clock and the
+# simulator's settings in the database, and asks sim-manager to read them again
+apiVersion: v1
+kind: Service
+metadata:
+  name: sim-api
+  namespace: ${nameSpace}
+  labels:
+    app: sim-api
+spec:
+  selector:
+    app: sim-api
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sim-api
+  namespace: ${nameSpace}
+  labels:
+    app: sim-api
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: sim-api
+  template:
+    metadata:
+      labels:
+        app: sim-api
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: sim-api
+          image: ${votersRegistry:=localhost:5001}/voters-sim-api:${votersImageTag:=0.0.1}
+          imagePullPolicy: Always
+          env:
+            - name: PGHOST
+              value: voters-db
+            - name: PGPORT
+              value: "5432"
+            - name: PGDATABASE
+              value: voters
+            - name: PGUSER
+              value: voters
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: voters-db
+                  key: PGPASSWORD
+            - name: VOTERS_API_URL
+              value: http://voters-api:8080
+            - name: SIM_MANAGER_URL
+              value: http://sim-manager:8080
+          ports:
+            - name: http
+              containerPort: 8080
+          startupProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            periodSeconds: 5
+            failureThreshold: 36
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            periodSeconds: 20
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: http
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 50m
+              memory: 256Mi
+            limits:
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi

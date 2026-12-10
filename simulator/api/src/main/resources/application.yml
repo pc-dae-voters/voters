@@ -1,0 +1,38 @@
+spring:
+  application:
+    name: sim-api
+  datasource:
+    url: jdbc:postgresql://${PGHOST:localhost}:${PGPORT:5432}/${PGDATABASE:voters}
+    username: ${PGUSER:postgres}
+    password: ${PGPASSWORD:password}
+    hikari:
+      maximum-pool-size: 5
+  jackson:
+    time-zone: UTC
+    serialization:
+      write-dates-as-timestamps: false
+  mvc:
+    problemdetails:
+      enabled: true
+
+server:
+  port: 8080
+  forward-headers-strategy: framework
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+simulator:
+  # voters-api, which signs users in, see /api/auth/me
+  voters-api-url: ${VOTERS_API_URL:http://voters-api:8080}
+  # sim-manager's internal API
+  manager-url: ${SIM_MANAGER_URL:http://sim-manager:8080}
+  # How long a token's user is cached for
+  auth-cache: ${SIM_AUTH_CACHE:PT30S}

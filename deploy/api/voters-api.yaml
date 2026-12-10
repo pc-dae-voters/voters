@@ -130,6 +130,21 @@ spec:
     - host: voters.${dnsSuffix}
       http:
         paths:
+          # The simulator, see deploy/sim/sim-api.yaml
+          - path: /simulator
+            pathType: Prefix
+            backend:
+              service:
+                name: sim-api
+                port:
+                  name: http
+          - path: /api/simulator
+            pathType: Prefix
+            backend:
+              service:
+                name: sim-api
+                port:
+                  name: http
           - path: /
             pathType: Prefix
             backend:
