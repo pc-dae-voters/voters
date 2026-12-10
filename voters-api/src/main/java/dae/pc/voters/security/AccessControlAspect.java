@@ -39,9 +39,8 @@ public class AccessControlAspect {
     @Around("execution(public * dae.pc.voters.service.CrudService+.list(..)) && target(service)")
     public Object list(ProceedingJoinPoint call, CrudService<?, ?, ?> service) throws Throwable {
         VoterPrincipal user = AccessControl.requireUser();
-        Access access = require(user, service, service.getResource(), Operation.READ);
         Object[] args = call.getArgs();
-        args[2] = accessControl.restriction(user, access, service.accessPolicy());
+        args[2] = readRestriction(user, service, service.getResource());
         return call.proceed(args);
     }
 
@@ -106,6 +105,25 @@ public class AccessControlAspect {
     }
 
     /**
+     * The records the user can read: those their access allows, and the resource's public records if they can read
+     * constituencies, 403 Forbidden if there are none.
+     */
+    private <E> Specification<E> readRestriction(VoterPrincipal user, CrudService<E, ?, ?> service, String resource) {
+        Access access = accessControl.access(user, resource, Operation.READ);
+        Specification<E> publicRecords = resource.equals(service.getResource())
+                && !accessControl.access(user, "constituencies", Operation.READ).isNone()
+                ? service.accessPolicy().publicRecords() : null;
+        if (access.isNone()) {
+            if (publicRecords == null) {
+                throw new AccessDeniedException(denied(Operation.READ, service, resource));
+            }
+            return publicRecords;
+        }
+        Specification<E> restriction = accessControl.restriction(user, access, service.accessPolicy());
+        return publicRecords == null || access.isAll() ? restriction : restriction.or(publicRecords);
+    }
+
+    /**
      * The user's access, 403 Forbidden if they can't perform the operation on any of the resource's records.
      */
     private Access require(VoterPrincipal user, CrudService<?, ?, ?> service, String resource, Operation operation) {
@@ -147,11 +165,20 @@ public class AccessControlAspect {
      */
     private <E, ID> boolean exists(VoterPrincipal user, CrudService<E, ?, ID> service, String resource, Object id,
                                    Operation operation) {
-        Access access = accessControl.access(user, resource, operation);
-        if (access.isNone()) {
-            return false;
+        Specification<E> restriction;
+        if (operation == Operation.READ) {
+            try {
+                restriction = readRestriction(user, service, resource);
+            } catch (AccessDeniedException e) {
+                return false;
+            }
+        } else {
+            Access access = accessControl.access(user, resource, operation);
+            if (access.isNone()) {
+                return false;
+            }
+            restriction = accessControl.restriction(user, access, service.accessPolicy());
         }
-        Specification<E> restriction = accessControl.restriction(user, access, service.accessPolicy());
         return service.exists(cast(id), restriction);
     }
 

@@ -110,7 +110,7 @@ public class VoterService extends CrudService<Voter, VoterDto, Long> {
     }
 
     /**
-     * A voter registration is in its address's constituency, and is its citizen's own record.
+     * A voter registration is in its address's constituency, and is its citizen's own record. Candidates' are public.
      */
     @Override
     public ResourcePolicy<Voter> accessPolicy() {
@@ -123,6 +123,17 @@ public class VoterService extends CrudService<Voter, VoterDto, Long> {
             @Override
             public Specification<Voter> own(Set<Integer> citizenIds) {
                 return (root, query, cb) -> root.get("citizen").get("id").in(citizenIds);
+            }
+
+            /** Candidates' voter registrations are public (D11). */
+            @Override
+            public Specification<Voter> publicRecords() {
+                return (root, query, cb) -> {
+                    var sub = query.subquery(Integer.class);
+                    var candidate = sub.from(dae.pc.voters.entity.Candidate.class);
+                    sub.select(candidate.get("id")).where(cb.equal(candidate.get("citizen"), root.get("citizen")));
+                    return cb.exists(sub);
+                };
             }
         };
     }

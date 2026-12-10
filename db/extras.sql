@@ -85,3 +85,17 @@ $$ LANGUAGE sql STABLE;
 
 -- The members of parliament on the virtual date
 CREATE OR REPLACE VIEW sitting_members AS SELECT * FROM members_on(sim_today());
+
+-- The elections resources every signed in user can read (D5), and the elections and simulator scopes, see
+-- docs/spec/elections.md section 7.4. Elections and parties are only managed nationally, as their records are in no
+-- constituency, candidates by national admins or the contest's constituency's
+UPDATE scopes SET resources = resources || '{"parties": ["READ"], "elections": ["READ"], "contests": ["READ"],
+    "candidates": ["READ"], "vacancies": ["READ"], "parliament": ["READ"]}'::jsonb
+WHERE name = 'reference';
+INSERT INTO scopes (name, description, constituency_scoped, default_role_id, resources) VALUES
+('elections', 'Manage elections, parties and candidates', TRUE, NULL,
+ '{"elections": ["READ", "CREATE", "UPDATE", "DELETE"], "parties": ["READ", "CREATE", "UPDATE", "DELETE"], "candidates": ["READ", "CREATE", "UPDATE", "DELETE"], "contests": ["READ"], "vacancies": ["READ"]}'),
+('simulator', 'Run the simulator: its clock, workers, rates and election forecasts', FALSE, NULL,
+ '{"simulator": ["READ", "UPDATE"]}')
+ON CONFLICT (name) DO UPDATE SET description = EXCLUDED.description,
+    constituency_scoped = EXCLUDED.constituency_scoped, resources = EXCLUDED.resources;

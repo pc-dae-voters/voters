@@ -33,6 +33,11 @@ RESOURCES = {
     "surnames": ["id", "name"],
     "citizen-statuses": ["id", "code", "description"],
     "users": ["id", "username", "citizenId", "citizenName", "context"],
+    "parties": ["code", "name", "colour", "abstains"],
+    "elections": ["id", "name", "electionDate", "type", "status", "constituency", "contests"],
+    "contests": ["id", "election", "electionDate", "status", "constituency", "electorate", "votesCast", "majority"],
+    "candidates": ["id", "election", "constituency", "partyCode", "name", "votes", "share", "elected"],
+    "vacancies": ["id", "constituency", "member", "partyCode", "vacatedOn", "reason", "byElectionDate", "filledOn"],
 }
 
 FILTERS = {
@@ -50,6 +55,11 @@ FILTERS = {
     "surnames": "q (name)",
     "citizen-statuses": "",
     "users": "q (username), name (citizen's name), citizenId",
+    "parties": "q (name or code)",
+    "elections": "q (name), type, status, from, to, constituencyId",
+    "contests": "electionId, constituencyId, constituency, status",
+    "candidates": "contestId, electionId, constituencyId, citizenId, partyCode",
+    "vacancies": "constituencyId, open, reason",
 }
 
 TOKENS_FILE = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "voters-cli",
@@ -228,6 +238,52 @@ def cmd_list(client, args):
     output(args, rows, columns)
     if args.output == "table" and not args.all:
         print(f"\nPage {info['number'] + 1} of {max(info['totalPages'], 1)}, {info['totalElements']} records", file=sys.stderr)
+
+
+def cmd_parliament(client, args):
+    params = {"date": args.date, "compareTo": args.compare_to}
+    data = client.request("GET", "parliament", params)
+    if args.output == "json":
+        output(args, data)
+        return
+    status = "hung parliament, largest party" if data["hung"] else "majority"
+    print(f"Parliament on {data['asOf']}: {data['government']} {status}, working majority {data['workingMajority']}, "
+          f"{data['vacant']} vacant, {data['majorityNeeded']} needed for a majority")
+    if data.get("compareToName"):
+        print(f"Change since {data['compareToName']}")
+    print_table(data["parties"], ["code", "name", "seats", "change", "abstains"])
+    if args.members:
+        print()
+        print_table(data["members"], ["constituency", "name", "partyCode", "electedOn", "byElection"])
+    if data["vacancies"]:
+        print()
+        print_table(data["vacancies"], ["constituency", "partyCode", "vacatedOn", "reason", "byElectionDate"])
+
+
+def cmd_clock(client, args):
+    output(args, client.request("GET", "clock"))
+
+
+def cmd_ballot(client, args):
+    ballot = client.request("GET", "ballot")
+    if args.output == "json":
+        output(args, ballot)
+        return
+    state = "open" if ballot["open"] else "not open"
+    print(f"{ballot['election']} in {ballot['constituency']} on {ballot['electionDate']}, polls {ballot['pollsOpen']} "
+          f"to {ballot['pollsClose']}, {state}, {'you have voted' if ballot['voted'] else 'you have not voted'}")
+    print_table(ballot["candidates"], ["id", "partyCode", "name"])
+
+
+def cmd_vote(client, args):
+    ballot = client.request("GET", "ballot")
+    candidates = {str(c["id"]): c for c in ballot["candidates"]}
+    candidates.update({c["partyCode"].lower(): c for c in ballot["candidates"] if c["partyCode"] != "IND"})
+    choice = candidates.get("invalid" if args.spoil else str(args.candidate).lower())
+    if choice is None:
+        sys.exit(f"{args.candidate} isn't standing, see voters-cli ballot")
+    client.request("POST", "ballot", body={"contestId": ballot["contestId"], "candidateId": choice["id"]})
+    print(f"Voted in {ballot['election']}" + (", your ballot is spoilt" if args.spoil else ""))
 
 
 def cmd_get(client, args):
@@ -414,6 +470,18 @@ def build_parser():
 
     sub.add_parser("resources", help="list the resources and their filters").set_defaults(func=cmd_resources)
     sub.add_parser("stats", help="show the number of records").set_defaults(func=cmd_stats)
+
+    p = sub.add_parser("parliament", help="show the House of Commons on a date")
+    p.add_argument("--date", help="the date, yyyy-mm-dd, today's by default")
+    p.add_argument("--compare-to", type=int, help="the election id the change is since, the latest general election by default")
+    p.add_argument("--members", action="store_true", help="list the members too")
+    p.set_defaults(func=cmd_parliament)
+    sub.add_parser("clock", help="show the virtual date and time").set_defaults(func=cmd_clock)
+    sub.add_parser("ballot", help="show your ballot in your constituency's open or next election").set_defaults(func=cmd_ballot)
+    p = sub.add_parser("vote", help="vote in your constituency's open election")
+    p.add_argument("candidate", nargs="?", help="the candidate's id or party code, see voters-cli ballot")
+    p.add_argument("--spoil", action="store_true", help="spoil your ballot")
+    p.set_defaults(func=cmd_vote)
 
     p = sub.add_parser("list", help="list a resource's records")
     p.add_argument("resource", type=resource_arg)

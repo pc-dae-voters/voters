@@ -1,6 +1,7 @@
 package dae.pc.voters.controller;
 
 import dae.pc.voters.service.BadRequestException;
+import dae.pc.voters.service.ConflictException;
 import dae.pc.voters.service.NotFoundException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -25,6 +26,11 @@ import java.util.stream.Collectors;
 public class ApiExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(ApiExceptionHandler.class);
+
+    @ExceptionHandler(ConflictException.class)
+    public ProblemDetail stateConflict(ConflictException e) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, e.getMessage());
+    }
 
     @ExceptionHandler(NotFoundException.class)
     public ProblemDetail notFound(NotFoundException e) {

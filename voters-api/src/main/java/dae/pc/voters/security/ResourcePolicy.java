@@ -38,4 +38,12 @@ public interface ResourcePolicy<E> {
     default Specification<E> own(Set<Integer> citizenIds) {
         return (root, query, cb) -> cb.disjunction();
     }
+
+    /**
+     * Matches the records every user who can read constituencies can read, e.g. candidates' voter registrations (D11),
+     * null, none, by default.
+     */
+    default Specification<E> publicRecords() {
+        return null;
+    }
 }

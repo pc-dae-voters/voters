@@ -3,7 +3,7 @@ package dae.pc.voters.dto;
 import jakarta.validation.constraints.*;
 
 /**
- * A parliamentary constituency.
+ * A parliamentary constituency, with its sitting member or, if the seat is vacant, the vacancy. Both are read only.
  */
 public record ConstituencyDto(
         Integer id,
@@ -13,6 +13,8 @@ public record ConstituencyDto(
         String nation,
         String region,
         String ctype,
-        Float area
+        Float area,
+        MemberDto member,
+        SeatVacancyDto vacancy
 ) {
 }
