@@ -368,7 +368,7 @@ This runs as one replica with the advisory lock, following the prober's manager.
    - it waits until every task is `DONE`; a `FAILED` task is retried 3 times, then processing stops with an error shown in the UI;
    - it runs the steps that cross ranges: `sync_citizen_users` and the `sim_events` totals;
    - it advances `processed_date`.
-3. **Applies the polling-day cap (D6).** From 18:00 the evening before polling day until the election is `CLOSED`, it sets `effective_rate = min(rate, pollingDayMaxRate)`, re-anchoring the clock. Afterwards it restores `rate`.
+3. **Applies the polling-day cap (D6).** From 18:00 the evening before polling day until the election is `CLOSED`, it sets `effective_rate = min(rate, pollingDayMaxRate)`, re-anchoring the clock. Afterwards it restores `rate`. If the day before polling day isn't processed yet, e.g. after advancing the clock on a slow database, it holds `effective_rate` at 1, real time, until it is: votes are cast only once that day is processed, so otherwise the polls could close before anyone voted.
 
 Its internal API (ClusterIP only, called by `sim-api`) has `GET /internal/status`, `POST /internal/reload` and `POST /internal/projection`. The projection uses the same forecast code as the workers, so there is one implementation of the model.
 

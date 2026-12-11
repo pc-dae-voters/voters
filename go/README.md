@@ -69,7 +69,7 @@ Outside a cluster the manager can't scale the workers, so start one worker for e
 3. Each worker runs its task's steps in one transaction: the population changes, then nominations. Postgres's `random()` is seeded from the day and range.
 4. The manager adds and removes users for the day's new adults and deaths, `sync_citizen_users`, records the totals in `sim_events`, and moves `processed_date` on.
 
-On a small database a day takes about a second. On polling day the clock runs no faster than `pollingDayMaxRate`, from 18:00 the evening before.
+On a small database a day takes about a second. On polling day the clock runs no faster than `pollingDayMaxRate`, from 18:00 the evening before. Until the day before polling day is processed it runs at real time, so a processing backlog can't close the polls before anyone voted. On a db.t3.micro RDS instance with the 86,000 voter subset a day takes about 12 seconds.
 
 ## Known limitations
 
