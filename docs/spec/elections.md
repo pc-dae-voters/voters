@@ -396,6 +396,7 @@ Each worker finds its range from `sim_shards`, using the ordinal in its pod name
   `target(t) = turnout × eligible electors × profile_cdf(t)`
 
   simulated ballots. It casts the difference, in batches, for random eligible voters who haven't voted and aren't excluded. Each voter's choice is drawn from the contest's forecast shares (10.7). Ballots that people cast themselves count as part of turnout.
+- **Voting through the voters API.** With `voting.mode` `api`, the default when the worker has the API's address (`VOTERS_API_URL`, `http://voters-api:8080` in the cluster), each chosen voter acts as a citizen does, so polling day is a load test of `voters-api`: it signs in with `POST /api/auth/login` as its citizen's user (username the citizen id, password `password-<id>`, see `sync_citizen_users`), gets its ballot with `GET /api/ballot`, checks it's for the contest, votes with `POST /api/ballot` and signs out. Only voters with such a user are chosen. A worker casts up to `voting.apiBatch` votes a tick, shared between its contests by their shortfall, `voting.apiConcurrency` at a time; those not cast are cast in later ticks, as the targets count the ballots cast. The API's refusals, 401 at sign in and 403 or 409 when voting, are counted as skipped, other errors as failed. The worker's metrics count the votes cast, skipped and failed, and each call's requests, seconds and errors. If the API can't keep up, the votes fall behind the profile and turnout is lower than forecast: `pollingDayMaxRate` slows the clock. With `voting.mode` `direct` the ballots are inserted in the database, in batches.
 
 ### 10.6 Configuration (`sim_config`)
 
@@ -413,6 +414,7 @@ Each worker finds its range from `sim_shards`, using the ordinal in its pod name
 | `pollingDayMaxRate` | 24 | D6 |
 | `voting.hourlyWeights` | 07:00 8, 08:00 9, 09:00 6, 10:00 to 15:00 5 each, 16:00 6, 17:00 8, 18:00 9, 19:00 9, 20:00 8, 21:00 7 | A peak before work and in the evening. The weights are normalised. |
 | `voting.defaultTurnout`, `voting.spoiltShare`, `voting.localNoise` | 0.60, 0.003, 0.02 | Used when an election has no forecast settings |
+| `voting.mode`, `voting.apiBatch`, `voting.apiConcurrency` | `api` if the worker has the API's address, 500, 8 | How polling day's votes are cast, see 10.5 |
 
 ### 10.7 Election forecasts (D7)
 
