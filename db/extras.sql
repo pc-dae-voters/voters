@@ -50,11 +50,18 @@ $$ LANGUAGE plpgsql;
 -- Each address's constituency, its constituency_id or, as the loaders leave that unset, its postcode's, the same rule
 -- as the API's Domicile.addressIn
 CREATE INDEX IF NOT EXISTS idx_addresses_constituency_id ON addresses(constituency_id);
+-- Set the constituency_id the loaders left unset from the postcode, the same answer as the view gives, so the view
+-- joins "con-postcodes", 1.7 million rows, only for addresses added since; reloading "con-postcodes" doesn't change
+-- the addresses set here
+UPDATE addresses a SET constituency_id = c.id
+FROM "con-postcodes" cp JOIN constituencies c ON c.code = cp.con_code
+WHERE a.constituency_id IS NULL AND cp.postcode = a.postcode;
+ANALYZE addresses;
 CREATE OR REPLACE VIEW address_constituencies AS
-SELECT a.id AS address_id, COALESCE(a.constituency_id, c.id) AS constituency_id
-FROM addresses a
-LEFT JOIN "con-postcodes" cp ON a.constituency_id IS NULL AND cp.postcode = a.postcode
-LEFT JOIN constituencies c ON c.code = cp.con_code;
+SELECT a.id AS address_id,
+       COALESCE(a.constituency_id, (SELECT c.id FROM "con-postcodes" cp JOIN constituencies c ON c.code = cp.con_code
+                                    WHERE cp.postcode = a.postcode)) AS constituency_id
+FROM addresses a;
 
 -- Each voter's constituency, by their address
 CREATE OR REPLACE VIEW voter_constituencies AS
