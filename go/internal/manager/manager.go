@@ -61,14 +61,24 @@ type Manager struct {
 	scaled   int
 	replan   bool
 	reloadCh chan struct{}
+
+	// Only used by the tick
+	auto     autoscaler
+	dayStart struct{ date, at time.Time }
 }
 
 // Status is the manager's state, GET /internal/status.
 type Status struct {
-	Leader        bool          `json:"leader"`
-	Epoch         int           `json:"epoch"`
-	Workers       int           `json:"workers"`
-	Requested     int           `json:"requestedWorkers"`
+	Leader    bool `json:"leader"`
+	Epoch     int  `json:"epoch"`
+	Workers   int  `json:"workers"`
+	Requested int  `json:"requestedWorkers"`
+	// Autoscale is whether the manager chooses the worker count, from MinWorkers to MaxWorkers, see autoscale.go
+	Autoscale     bool          `json:"autoscale"`
+	MinWorkers    int           `json:"minWorkers"`
+	MaxWorkers    int           `json:"maxWorkers"`
+	ScaleReason   string        `json:"scaleReason,omitempty"`
+	DaySeconds    float64       `json:"daySeconds,omitempty"`
 	SimNow        string        `json:"simNow"`
 	ProcessedDate string        `json:"processedDate"`
 	LagDays       int           `json:"lagDays"`
@@ -211,7 +221,7 @@ func (m *Manager) processDay(ctx context.Context, cfg simconfig.Config) (bool, e
 		m.mu.Lock()
 		replan := m.replan
 		m.mu.Unlock()
-		if len(current) == 0 || len(current) != WorkerCount(cfg) || replan {
+		if len(current) == 0 || len(current) != m.workerCount(cfg, len(current)) || replan {
 			return false, m.assign(ctx, cfg)
 		}
 		return false, nil
@@ -228,6 +238,7 @@ func (m *Manager) processDay(ctx context.Context, cfg simconfig.Config) (bool, e
 		if err := m.createTasks(ctx, cfg, day); err != nil {
 			return false, fmt.Errorf("create tasks for %s: %w", day.Format(time.DateOnly), err)
 		}
+		m.dayStart.date, m.dayStart.at = day, time.Now()
 	}
 	// Wait a little for the workers, so catching up isn't held back by the tick
 	deadline := time.Now().Add(TaskWait)
@@ -237,7 +248,11 @@ func (m *Manager) processDay(ctx context.Context, cfg simconfig.Config) (bool, e
 			return false, err
 		}
 		if done {
-			return true, m.finishDay(ctx, day)
+			if err := m.finishDay(ctx, day); err != nil {
+				return true, err
+			}
+			m.dayDone(cfg, day, c)
+			return true, nil
 		}
 		if time.Now().After(deadline) {
 			return false, nil
@@ -286,15 +301,6 @@ func readShards(ctx context.Context, q db.Querier) ([]shardRow, error) {
 	})
 }
 
-// DefaultWorkers is the worker count when sim_config has no workers.count, i.e. it hasn't been set through sim-api,
-// sim-engine's --workers or SIM_WORKERS.
-var DefaultWorkers = 2
-
-// WorkerCount is workers.count, or DefaultWorkers, 1 to 32.
-func WorkerCount(cfg simconfig.Config) int {
-	return min(max(cfg.Int("workers.count", DefaultWorkers), 1), 32)
-}
-
 // assign plans the ranges again if needed and scales the workers to match.
 func (m *Manager) assign(ctx context.Context, cfg simconfig.Config) error {
 	m.mu.Lock()
@@ -304,7 +310,7 @@ func (m *Manager) assign(ctx context.Context, cfg simconfig.Config) error {
 	if err != nil {
 		return err
 	}
-	count := WorkerCount(cfg)
+	count := m.workerCount(cfg, len(current))
 	cs, err := voters(ctx, m.Pool)
 	if err != nil {
 		return err
@@ -616,7 +622,17 @@ func (m *Manager) refreshStatus(ctx context.Context, cfg simconfig.Config) error
 	st := &m.status
 	st.SimNow = now.Format("2006-01-02T15:04:05")
 	st.Rate, st.EffectiveRate, st.Paused = c.rate, c.effective, c.paused
-	st.Requested = WorkerCount(cfg)
+	st.Requested = m.workerCount(cfg, len(shards))
+	_, fixed := fixedWorkers(cfg)
+	st.Autoscale = !fixed
+	st.MinWorkers, st.MaxWorkers = bounds()
+	st.ScaleReason, st.DaySeconds = "", 0
+	if !fixed {
+		st.ScaleReason = m.auto.reason
+		if t, ok := m.auto.times[m.auto.count]; ok {
+			st.DaySeconds = math.Round(t.seconds*100) / 100
+		}
+	}
 	st.Workers = len(shards)
 	st.Shards = st.Shards[:0]
 	st.ProcessedDate, st.LagDays = "", 0

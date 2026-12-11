@@ -38,10 +38,12 @@ func main() {
 	interval := flag.Duration("interval", time.Second, "time between ticks")
 	workerSet := flag.String("worker-statefulset", "sim-worker", "the worker StatefulSet the manager scales")
 	shardFlag := flag.Int("shard", -1, "the worker's shard, by default the ordinal in the pod's name")
-	workers := flag.Int("workers", envInt("SIM_WORKERS", manager.DefaultWorkers),
-		"the manager's worker count until one is set through sim-api, default SIM_WORKERS or 2")
+	minWorkers := flag.Int("min-workers", envInt("SIM_MIN_WORKERS", manager.MinWorkers),
+		"the fewest workers the manager chooses, unless a count is set through sim-api, default SIM_MIN_WORKERS or 1")
+	maxWorkers := flag.Int("max-workers", envInt("SIM_MAX_WORKERS", manager.MaxWorkers),
+		"the most workers the manager chooses, unless a count is set through sim-api, default SIM_MAX_WORKERS or 4")
 	flag.Parse()
-	manager.DefaultWorkers = *workers
+	manager.MinWorkers, manager.MaxWorkers = *minWorkers, *maxWorkers
 	log := slog.New(slog.NewJSONHandler(os.Stdout, nil)).With("mode", *mode)
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()

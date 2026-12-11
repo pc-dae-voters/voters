@@ -348,7 +348,7 @@ voters/
 | `PUT /api/simulator/clock/rate` | Takes `{rate}` or `{preset}`. The rate must be between 1 and 1440. |
 | `POST /api/simulator/clock/advance` | Takes `{to}` or `{days}`. Going backwards is `400`. |
 | `PUT /api/simulator/clock/paused` | |
-| `GET /api/simulator/workers`, `PUT /api/simulator/workers` | `GET` returns the manager's status: shards, constituencies and population per shard, current task and lag. `PUT` takes `{count}`, 1 to 32. |
+| `GET /api/simulator/workers`, `PUT /api/simulator/workers` | `GET` returns the manager's status: shards, constituencies and population per shard, current task and lag. `PUT` takes `{count}`, 1 to 32, which fixes the count, or 0 for the manager to choose it (step 4 in section 10.3). |
 | `GET /api/simulator/config`, `PUT /api/simulator/config` | Population rates, voting profile, nominations and cap (10.6). Values are checked against their ranges. |
 | `GET /api/simulator/elections` | Upcoming and open elections, with their forecast settings. |
 | `GET /api/simulator/elections/{id}/forecast`, `PUT /api/simulator/elections/{id}/forecast` | Section 10.7. `PUT` returns `409` once polling day has started. |
@@ -369,6 +369,7 @@ This runs as one replica with the advisory lock, following the prober's manager.
    - it runs the steps that cross ranges: `sync_citizen_users` and the `sim_events` totals;
    - it advances `processed_date`.
 3. **Applies the polling-day cap (D6).** From 18:00 the evening before polling day until the election is `CLOSED`, it sets `effective_rate = min(rate, pollingDayMaxRate)`, re-anchoring the clock. Afterwards it restores `rate`. If the day before polling day isn't processed yet, e.g. after advancing the clock on a slow database, it holds `effective_rate` at 1, real time, until it is: votes are cast only once that day is processed, so otherwise the polls could close before anyone voted.
+4. **Chooses the worker count.** Unless `workers.count` is set, it chooses the count, from `--min-workers` to `--max-workers` (`SIM_MIN_WORKERS` and `SIM_MAX_WORKERS`, 1 and 4 by default, 1 and 12 on EKS from the app's `simMaxWorkers` config), so each simulated day is processed in a small share of the real time it lasts, `86400 / effective_rate` seconds. After each day it updates that count's smoothed day time. It adds a worker when a day takes more than half the day's real time, or another day is already due, and doubles the count while two or more are; it removes one when a day takes less than 15%. It waits three days between changes, and it stops adding workers when the last ones didn't make the days at least 10% faster, as then the database, not the workers, is the limit. The status shows the count, the bounds, the reason for the last change and the day time.
 
 Its internal API (ClusterIP only, called by `sim-api`) has `GET /internal/status`, `POST /internal/reload` and `POST /internal/projection`. The projection uses the same forecast code as the workers, so there is one implementation of the model.
 
@@ -400,7 +401,7 @@ Each worker finds its range from `sim_shards`, using the ordinal in its pod name
 
 | Key | Default | |
 |---|---|---|
-| `workers.count` | unset: sim-manager's `SIM_WORKERS`, 2 by default, 6 on EKS | 1 to 32 |
+| `workers.count` | unset, the manager chooses the count | 1 to 32, fixes the count |
 | `births.perThousand` | 10 | per year |
 | `deaths.model` | The loader's age curve | |
 | `registration.at18Probability`, `registration.delayDays` | 0.9, 0–30 | |

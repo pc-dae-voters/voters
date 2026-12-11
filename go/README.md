@@ -60,7 +60,7 @@ go run ./cmd/sim-engine --mode=worker --shard 0 --listen :8083
 go run ./cmd/sim-engine --mode=worker --shard 1 --listen :8084
 ```
 
-The worker count is `sim_config`'s `workers.count`, set through the simulator, or until it's set the manager's `--workers`, default `SIM_WORKERS` or 2; the EKS deployment sets it from the app's `simWorkers` config, default 6. Outside a cluster the manager can't scale the workers, so start one worker for each of `sim_config`'s `workers.count`, with `--shard` set to 0, 1 and so on. In the cluster a worker's shard is the ordinal in its pod name.
+The manager chooses the worker count, from `--min-workers` to `--max-workers` (`SIM_MIN_WORKERS` and `SIM_MAX_WORKERS`, 1 and 4 by default), to keep up with the simulation, see `internal/manager/autoscale.go`, unless `sim_config`'s `workers.count` is set through the simulator. The EKS deployment sets the most from the app's `simMaxWorkers` config, default 12. Outside a cluster the manager can't scale the workers, so start one worker for each of `sim_config`'s `workers.count`, with `--shard` set to 0, 1 and so on. In the cluster a worker's shard is the ordinal in its pod name.
 
 ## How a simulated day runs
 

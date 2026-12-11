@@ -7,16 +7,20 @@ export default function WorkersPage({ canUpdate }) {
   const [count, setCount] = useState('');
   const [message, setMessage] = useState(null);
 
-  const save = async e => {
-    e.preventDefault();
+  const request = async n => {
     try {
-      await sim('/workers', { method: 'PUT', body: { count: Number(count) } });
-      setMessage({ ok: true, text: `${count} workers requested, the ranges change at the next simulated day` });
+      await sim('/workers', { method: 'PUT', body: { count: n } });
+      setMessage({ ok: true, text: n ? `${n} workers requested, the ranges change at the next simulated day`
+        : 'The manager chooses the workers to keep up with the simulation' });
       setCount('');
       reload();
     } catch (err) {
       setMessage({ ok: false, text: err.message });
     }
+  };
+  const save = e => {
+    e.preventDefault();
+    request(Number(count));
   };
 
   if (!status) return error ? <div className="error">{error}</div> : <p className="muted">Loading…</p>;
@@ -30,8 +34,13 @@ export default function WorkersPage({ canUpdate }) {
         <label>Workers<input type="number" min="1" max="32" required value={count} placeholder={String(status.requestedWorkers)}
           onChange={e => setCount(e.target.value)} disabled={!canUpdate} /></label>
         <button className="primary" disabled={!canUpdate || !count}>Set</button>
+        <button type="button" disabled={!canUpdate || status.autoscale} onClick={() => request(0)}>Automatic</button>
         <span className="muted">{status.workers} running{status.requestedWorkers !== status.workers ? `, ${status.requestedWorkers} requested` : ''} · processed to {fmtDate(status.processedDate)}, {status.lagDays} day{status.lagDays === 1 ? '' : 's'} behind</span>
       </form>
+      <p className="muted">{status.autoscale
+        ? <>Automatic, {status.minWorkers} to {status.maxWorkers} workers{status.scaleReason ? `: ${status.scaleReason}` : ''}
+          {status.daySeconds ? ` · a day takes ${status.daySeconds.toFixed(1)} s, ${(86400 / status.effectiveRate).toFixed(0)} s of real time` : ''}</>
+        : 'Fixed, set Automatic for the manager to choose the workers to keep up with the simulation'}</p>
       <section className="card">
         <div className="table-wrap"><table>
           <thead><tr><th scope="col">Worker</th><th scope="col">Constituencies</th><th scope="col" className="num">Voters</th>

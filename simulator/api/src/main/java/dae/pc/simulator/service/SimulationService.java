@@ -35,10 +35,18 @@ public class SimulationService {
         return manager.status();
     }
 
-    /** Sets the worker count, which the manager applies between simulated days. */
+    /**
+     * Sets the worker count, which the manager applies between simulated days, or with no count or 0 lets the manager
+     * choose it to keep up with the simulation.
+     */
     public JsonNode setWorkers(Integer count) {
-        if (count == null || count < 1 || count > 32) {
-            throw ApiException.badRequest("count must be from 1 to 32");
+        if (count == null || count == 0) {
+            jdbc.update("DELETE FROM sim_config WHERE key = 'workers.count'");
+            manager.reload();
+            return manager.statusOrNull();
+        }
+        if (count < 1 || count > 32) {
+            throw ApiException.badRequest("count must be from 1 to 32, or 0 for the manager to choose it");
         }
         jdbc.update("""
                 INSERT INTO sim_config (key, value) VALUES ('workers.count', to_jsonb(?))

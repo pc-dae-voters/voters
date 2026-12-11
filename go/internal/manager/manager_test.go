@@ -8,15 +8,15 @@ import (
 	"github.com/pc-dae-voters/voters/go/internal/simconfig"
 )
 
-func TestWorkerCount(t *testing.T) {
-	for value, want := range map[string]int{"": 2, "1": 1, "5": 5, "0": 1, "40": 32, `"x"`: 2} {
-		cfg := simconfig.Config{}
-		if value != "" {
-			cfg["workers.count"] = json.RawMessage(value)
+func TestFixedWorkers(t *testing.T) {
+	for value, want := range map[string]int{"1": 1, "5": 5, "0": 1, "40": 32, `"x"`: 1} {
+		cfg := simconfig.Config{"workers.count": json.RawMessage(value)}
+		if got, ok := fixedWorkers(cfg); !ok || got != want {
+			t.Errorf("workers.count %s: %d %v, want %d", value, got, ok, want)
 		}
-		if got := WorkerCount(cfg); got != want {
-			t.Errorf("workers.count %s: %d, want %d", value, got, want)
-		}
+	}
+	if _, ok := fixedWorkers(simconfig.Config{}); ok {
+		t.Error("no workers.count is fixed")
 	}
 }
 
