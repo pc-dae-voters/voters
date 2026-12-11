@@ -56,7 +56,7 @@ function log_error() {
 
 function mgr_ssh() {
     ssh -i "${KEY_FILE}" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=10 \
-        -o LogLevel=ERROR ec2-user@"${INSTANCE_IP}" "$@"
+        -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o LogLevel=ERROR ec2-user@"${INSTANCE_IP}" "$@"
 }
 
 # --- Argument Parsing ---
