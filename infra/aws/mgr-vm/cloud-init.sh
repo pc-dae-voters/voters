@@ -126,8 +126,15 @@ cd /home/ec2-user/pc-dae-voters
 # Source database environment
 source infra/db/db-env.sh
 
-echo "Creating database tables..."
-./bin/create-tables.sh
+# create-tables.sh drops the tables it creates, so it's only run on a new database: the instance is replaced whenever
+# its user data changes, e.g. a new AMI or database output, and that mustn't delete the loaded data
+if [ "$(psql -tAc "SELECT to_regclass('public.citizen') IS NOT NULL")" = "t" ]; then
+  echo "The database's tables exist, bringing them up to date..."
+  ./bin/upgrade-db.sh
+else
+  echo "Creating database tables..."
+  ./bin/create-tables.sh
+fi
 
 echo "Database setup completed successfully!"
 EOF
