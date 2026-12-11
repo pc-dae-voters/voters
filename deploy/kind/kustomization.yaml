@@ -1,0 +1,12 @@
+# The voters database, API and web UI, and a Job that loads a subset of the data, deployed to a kind cluster as the
+# voters app, see the aws-eks-voters cluster repository's local-cluster/apps/inputs/apps.yaml. The app's Kustomization
+# substitutes ${nameSpace} and ${appName}, the cluster-config ConfigMap's settings, e.g. ${dnsSuffix}, and the app's
+# config, e.g. ${votersPeople}. bin/build-images.sh builds the images, see README.md
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../api
+  - ../election-manager
+  - ../sim
+  - voters-db.yaml
+  - voters-loader.yaml

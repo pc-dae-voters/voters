@@ -1,0 +1,19 @@
+# The voters infrastructure's Terraform variables, db_password, the voters app's tf-vars secret in the cluster
+# repository's apps.yaml, set from the VOTERS_PGPASSWORD environment variable and written to Vault by deploy-apps.sh.
+# The flux-system SecretStore can read apps/<app>/tf-vars, see the mac-k8s README's App infrastructure
+apiVersion: external-secrets.io/v1beta1
+kind: ExternalSecret
+metadata:
+  name: ${appName}-tf-vars
+  namespace: flux-system
+spec:
+  refreshInterval: 5m
+  secretStoreRef:
+    kind: SecretStore
+    name: vault
+  target:
+    name: ${appName}-tf-vars
+    creationPolicy: Owner
+  dataFrom:
+    - extract:
+        key: ${vaultSecretsPrefix:=}apps/${appName}/tf-vars

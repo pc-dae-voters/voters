@@ -25,6 +25,12 @@ variable "db_username" {
   type        = string
 }
 
+variable "db_password" {
+  description = "The master user's password, RDS doesn't allow /, @, \" or spaces"
+  type        = string
+  sensitive   = true
+}
+
 variable "vpc_security_group_ids" {
   description = "A list of VPC security group IDs to associate with the database"
   type        = list(string)

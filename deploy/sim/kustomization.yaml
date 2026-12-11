@@ -1,0 +1,6 @@
+# The simulator, see docs/spec/elections.md section 10 and go/README.md, used by deploy/kind and deploy/eks
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - sim-engine.yaml
+  - sim-api.yaml

@@ -16,6 +16,8 @@ This repo is designed to be used in two modes:
 - **Loads reference data** (constituencies, postcodes, names, places, addresses) from CSVs.
 - **Generates synthetic people** (births, marriages, divorces, etc.) and **registers voters**.
 - Optionally runs a **REST API** for querying/updating the dataset (`voters-api/`).
+- Holds **parliamentary elections**: the 2024 general election's results, sitting MPs, vacancies and by-elections, voting, and the parliament's chamber, see [docs/spec/elections.md](docs/spec/elections.md).
+- Runs a **simulator** on a virtual clock: the population is born, registers, marries, moves and dies, and votes on polling day by a forecast you set, see [simulator/README.md](simulator/README.md) and [go/README.md](go/README.md).
 
 ## Repository layout
 
@@ -35,7 +37,18 @@ This repo is designed to be used in two modes:
   - `load-*.py`: Python loaders/generators used by `bin/load-data.sh`
   - `requirements.txt`: Python deps for loaders
 - `voters-api/`
-  - Spring Boot REST API (see `voters-api/README.md`)
+  - Spring Boot REST API and web UI, see [voters-api/README.md](voters-api/README.md) for the endpoints and using them with curl
+- `go/`
+  - The Go election manager and simulation engine, one module, see [go/README.md](go/README.md)
+- `simulator/`
+  - The simulator's React UI and Spring Boot API, see [simulator/README.md](simulator/README.md)
+- `deploy/`
+  - Kubernetes manifests: `api`, `election-manager` and `sim`, used by `kind`, with the database and loader, and by `eks`, with RDS
+- `voters-cli/`
+  - Command line client for the API, see [voters-cli/README.md](voters-cli/README.md), `bin/voters-cli.sh --kind` or `--eks` runs it against a cluster
+- `docs/spec/`
+  - `design.md`: the access control design, `access-control.md`: how it's implemented
+  - `elections.md`: elections, the parliament and the simulator, `elections-plan.md`: how they were built
 
 ## Data inputs
 
@@ -91,21 +104,27 @@ From `voters/`:
 ./bin/build-run.sh
 ```
 
-Or see `voters-api/README.md` for `mvn spring-boot:run`, Swagger/OpenAPI, etc.
+Or see `voters-api/README.md` for `mvn spring-boot:run`, Swagger/OpenAPI, etc. The web UI is at `http://localhost:8080/`. Users sign in: citizens aged 18 or over with their citizen id and the password `password-<citizen id>`, and the administrator, `admin`, with `VOTERS_ADMIN_PASSWORD`, or the random password the API logs when it first starts, see [voters-api/README.md](voters-api/README.md#authentication-and-access). To use the API from the command line, see [voters-cli/README.md](voters-cli/README.md), or with curl, [Using the API with curl](voters-api/README.md#using-the-api-with-curl).
+
+## Quick start (kind)
+
+The database, API and web UI, the election manager and the simulator can be deployed to a kind cluster, with a subset of the data, using GitOps from the [aws-eks-voters](https://github.com/pc-dae-gitops/aws-eks-voters) cluster repository's `local-cluster/apps/inputs/apps.yaml`. Build the images with `./bin/build-images.sh`, see [deploy/kind/README.md](deploy/kind/README.md).
 
 ## Quick start (AWS)
 
-The AWS infrastructure is created by [tofu-controller](https://github.com/flux-iac/tofu-controller) running on an EKS cluster, created and set up by the [mac-k8s](https://github.com/pc-dae-gitops/mac-k8s) scripts using the [aws-eks-voters](https://github.com/pc-dae-gitops/aws-eks-voters) cluster repository. Its `target-cluster/flux/voters-infra.yaml` deploys the `Terraform` objects in `infra/aws/flux` from this repository:
+The AWS infrastructure is created by [tofu-controller](https://github.com/flux-iac/tofu-controller) running on an EKS cluster, created and set up by the [mac-k8s](https://github.com/pc-dae-gitops/mac-k8s) scripts using the [aws-eks-voters](https://github.com/pc-dae-gitops/aws-eks-voters) cluster repository. Its voters app deploys the `Terraform` objects in `infra/aws/flux` from this repository:
 
 | Terraform | Module | Creates | Depends on |
 | --- | --- | --- | --- |
 | `voters-vpc` | `infra/aws/vpc` | VPC, `10.1.0.0/16`, with public and private subnets in two availability zones, no NAT gateway | |
-| `voters-peering` | `infra/aws/peering` | Peering with the EKS cluster's VPC, routes both ways and DNS resolution of private names | `voters-vpc` |
+| `voters-peering` | `infra/aws/peering` | Peering with the EKS cluster's VPC, routes both ways and DNS resolution of private names. Associates the VPC with the EKS ingress domain's private hosted zone, so the ingress host names resolve to the load balancer's private IP addresses | `voters-vpc` |
 | `voters-db` | `infra/aws/db` | RDS PostgreSQL 15 in the private subnets, reachable from the voters and EKS VPCs | `voters-vpc` |
 | `voters-data-volume` | `infra/aws/data-volume` | EBS volume for the data, in the manager VM's availability zone | `voters-vpc` |
 | `voters-mgr-vm` | `infra/aws/mgr-vm` | Manager VM in a public subnet, with the data volume at `/data`, SSH from the EKS cluster's `ssh_cidrs` | `voters-vpc`, `voters-db`, `voters-data-volume` |
 
-The settings, i.e. region, state bucket and lock table, EKS cluster name and the CIDR blocks allowed to SSH to the manager VM, are in the EKS cluster's `tf-config` ConfigMap, the state is kept under `voters-infra/` in the EKS cluster's state bucket. The runner pods use the EKS cluster's `tf-runner` IAM role, using EKS Pod Identity, so no AWS credentials are needed. The database's connection details are written to the `voters-db-outputs` secret in `flux-system`, and the manager VM's public IP address and SSH key to `voters-mgr-vm-outputs`.
+The settings, i.e. region, state bucket and lock table, EKS cluster name and the CIDR blocks allowed to SSH to the manager VM, are in the EKS cluster's `tf-config` ConfigMap, the state is kept under `voters-infra/` in the EKS cluster's state bucket. The runner pods use the EKS cluster's `tf-runner` IAM role, using EKS Pod Identity, so no AWS credentials are needed. The `voters-db` object reads the database's password, `db_password`, from the `voters-tf-vars` secret in `flux-system`, an ExternalSecret, `infra/aws/flux/tf-vars.yaml`, of the voters app's `tf-vars` secret, set from the `VOTERS_PGPASSWORD` environment variable, see the next section. Its user is `voters`. It adds `voters-db.<ingress domain>`, a CNAME for the database, to the EKS cluster's ingress domain's private hosted zone, so the app uses a known host name. The database's other connection details are written to the `voters-db-outputs` secret in `flux-system`, and the manager VM's public IP address and SSH key to `voters-mgr-vm-outputs`.
+
+The cluster repository's `target-cluster/apps/inputs/apps.yaml` deploys this infrastructure as the `voters` app's `infra`, the mac-k8s apps ResourceSet creates the `voters` GitRepository and the `voters-infra` Kustomization in `flux-system`, using the app's `sourceBranch`, which is also the branch the manager VM clones.
 
 The modules use a partial S3 backend, which the `Terraform` objects configure. To run them locally, pass the backend settings to `tofu init` or `terraform init`, e.g. `-backend-config=bucket=<bucket> -backend-config=key=voters-infra/vpc/terraform.tfstate -backend-config=region=eu-west-1`, and the variables in `tf-config`.
 
@@ -178,24 +197,45 @@ To plan and apply now, rather than at the object's interval:
 kubectl annotate terraform -n flux-system ${tf} --overwrite reconcile.fluxcd.io/requestedAt="$(date +%s)"
 ```
 
-### 2) Query the database from the EKS cluster
+### 2) The API and web UI
 
-The `debug` folder deploys a debug pod with `psql` and the database's connection details. The cluster repository's `target-cluster/apps/inputs/apps.yaml` deploys it as the `voters-debug` app in the `voters` namespace. Its `voters-db` ExternalSecret reads the details from Vault at `apps/voters-debug/voters-db`, which `bin/db-vault-secret.sh` writes from the `voters-db-outputs` secret. `setup-aws.sh` runs it if `VAULT_ADDR` and `VAULT_TOKEN` are set, e.g. in a shell in the cluster repository's `target-cluster` folder, otherwise run it there:
+The cluster repository's `target-cluster/apps/inputs/apps.yaml` deploys the `voters` app, the `deploy/eks` folder, to the `voters` namespace: the API and web UI at `https://voters.<ingress domain>`, using the RDS database, and the `voters-debug` pod, see below. The ingress domain is the EKS cluster's `dnsSuffix`, e.g. `<load balancer IP>.nip.io`, and the certificate is signed by the cluster repository's CA. Both use the database's password in the `voters-db` secret, the app's secret in `apps.yaml`, set from the `VOTERS_PGPASSWORD` environment variable, the other connection details are known, see below. The API's `PGHOST` is set to `voters-db.<ingress domain>` by `deploy/eks`.
+
+The app also runs the election manager and the simulator: the simulator UI is at `https://voters.<ingress domain>/simulator/`, see [simulator/README.md](simulator/README.md).
+
+The images are on Docker Hub, `docker.io/paulcarltondae/voters-api`, `voters-election-manager`, `voters-sim-engine` and `voters-sim-api`, the app's `votersRegistry` config. The EKS nodes are amd64, so build multi-platform images. After changing the code, push them, with a new tag in `voters-api/pom.xml`, or the same tag and `--restart` with the EKS cluster's kubeconfig:
 
 ```bash
-./bin/db-vault-secret.sh
+./bin/build-images.sh --registry docker.io/paulcarltondae --platform linux/amd64,linux/arm64 \
+    --images voters-api,voters-election-manager,voters-sim-engine,voters-sim-api
 ```
 
-The details are mounted at `/etc/voters-db`, a file per `PG*` variable and `db-env.sh`, which exports them, so `psql` connects without any arguments. The database is reachable from the EKS cluster through the VPC peering.
+A database loaded before a release that adds tables needs them added: run `bin/upgrade-db.sh` in the `voters-debug` pod, or on the manager VM. It only adds what's missing, so it can be run again. The `deploy/api` folder has the API's manifests, `deploy/election-manager` and `deploy/sim` the election manager's and simulator's, used by `deploy/eks` and `deploy/kind`.
+
+Users must sign in, the administrator, `admin`, with the `voters-db` secret's `ADMIN_PASSWORD`, if the app's secret in `apps.yaml` has it, otherwise with the random password the API logs when it first starts, `kubectl logs -n voters deploy/voters-api | grep 'administrator user'`. Paul Carlton, `paul.carlton`, a test person in the data folder's `test-people.json`, is also an administrator, see [docs/spec/access-control.md](docs/spec/access-control.md#test-people).
+
+A database loaded before access control was added needs its tables, the test people and the citizens' users. `--users-only` adds them without reloading the data, it uploads `test-people.json`, then runs `bin/load-users.sh` on the manager VM, which keeps what's already there, so it can be run again:
+
+```bash
+./bin/setup-aws.sh --users-only
+```
+
+Use the API from the command line with [voters-cli](voters-cli/README.md) or [curl](voters-api/README.md#using-the-api-with-curl), with the cluster repository's `resources/CA.cer` to verify the certificate:
+
+```bash
+./voters-cli/voters-cli.py --url https://voters.<ingress domain> --ca-cert <cluster repository>/resources/CA.cer stats
+```
+
+### 3) Query the database from the EKS cluster
+
+The `debug` folder deploys a debug pod with `psql`, as part of the `voters` app. Its `PG*` environment variables are the database's connection details, so `psql` connects without any arguments: the host is `voters-db.<ingress domain>`, the user `voters` and the password the `voters-db` secret's `PGPASSWORD`, the app's secret in the cluster repository's `apps.yaml`, set from the `VOTERS_PGPASSWORD` environment variable. The database is reachable from the EKS cluster through the VPC peering.
 
 #### Interactive session
 
 Use a shell with `kubectl` pointing at the EKS cluster, e.g. in the cluster repository's `target-cluster` folder:
 
 ```bash
-kubectl exec -it -n voters deploy/voters-debug -- bash
-source /etc/voters-db/db-env.sh
-psql
+kubectl exec -it -n voters deploy/voters-debug -- psql
 ```
 
 Useful `psql` commands:
@@ -214,8 +254,7 @@ Table names with hyphens must be double quoted, e.g. `"con-postcodes"`. Postcode
 #### Single queries from your machine
 
 ```bash
-kubectl exec -n voters deploy/voters-debug -- bash -c \
-  'source /etc/voters-db/db-env.sh && psql -c "SELECT count(*) FROM voters"'
+kubectl exec -n voters deploy/voters-debug -- psql -c "SELECT count(*) FROM voters"
 ```
 
 To run a file of queries, copy it to the pod first:
@@ -223,7 +262,7 @@ To run a file of queries, copy it to the pod first:
 ```bash
 pod=$(kubectl get pod -n voters -l app=voters-debug -o jsonpath='{.items[0].metadata.name}')
 kubectl cp queries.sql voters/${pod}:/tmp/queries.sql
-kubectl exec -n voters deploy/voters-debug -- bash -c 'source /etc/voters-db/db-env.sh && psql -f /tmp/queries.sql'
+kubectl exec -n voters deploy/voters-debug -- psql -f /tmp/queries.sql
 ```
 
 #### Sample queries
@@ -347,13 +386,13 @@ Voters on the open register:
 SELECT open_register, count(*) AS voters FROM voters GROUP BY open_register;
 ```
 
-### 3) Access the manager VM
+### 4) Access the manager VM
 
 ```bash
 ./bin/mgr-ssh.sh
 ```
 
-### 4) Tear everything down
+### 5) Tear everything down
 
 ```bash
 ./bin/teardown-aws.sh
@@ -377,6 +416,10 @@ It suspends the `voters-infra` Kustomization and deletes the `Terraform` objects
 - **API (`voters-api/`)**
   - Spring Boot + JPA on top of the same Postgres schema.
   - Intended for demos and downstream apps that want a clean REST interface.
+- **Election manager (`go/cmd/election-manager`)**
+  - Opens, closes and declares elections on the virtual clock, and calls by-elections when sitting MPs die.
+- **Simulator (`simulator/`, `go/cmd/sim-engine`)**
+  - A React UI and Java API to set the clock, rates and election forecasts; a Go manager that splits the constituencies among a StatefulSet of workers, which run each simulated day's life events and cast the polling-day votes.
 
 ### Database connection strategy
 

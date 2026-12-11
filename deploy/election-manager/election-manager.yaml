@@ -1,0 +1,90 @@
+# The election manager, the voters-election-manager image, see go/cmd/election-manager: opens, closes and declares
+# elections, and calls by-elections for members who die. One replica, it holds a Postgres advisory lock, so during a
+# rollout the new pod waits for the old one's lock. It has no API, only /healthz, /readyz and /metrics. The database's
+# host is the voters-db Service on a kind cluster, deploy/eks sets the RDS database's
+apiVersion: v1
+kind: Service
+metadata:
+  name: election-manager
+  namespace: ${nameSpace}
+  labels:
+    app: election-manager
+spec:
+  clusterIP: None
+  selector:
+    app: election-manager
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: election-manager
+  namespace: ${nameSpace}
+  labels:
+    app: election-manager
+spec:
+  replicas: 1
+  serviceName: election-manager
+  selector:
+    matchLabels:
+      app: election-manager
+  template:
+    metadata:
+      labels:
+        app: election-manager
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: election-manager
+          image: ${votersRegistry:=localhost:5001}/voters-election-manager:${votersImageTag:=0.0.1}
+          imagePullPolicy: Always
+          env:
+            - name: PGHOST
+              value: voters-db
+            - name: PGPORT
+              value: "5432"
+            - name: PGDATABASE
+              value: voters
+            - name: PGUSER
+              value: voters
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: voters-db
+                  key: PGPASSWORD
+            - name: GOMEMLIMIT
+              value: 100MiB
+          ports:
+            - name: http
+              containerPort: 8080
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 20
+            failureThreshold: 6
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true

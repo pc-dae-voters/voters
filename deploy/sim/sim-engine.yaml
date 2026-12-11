@@ -1,0 +1,216 @@
+# The simulation engine, the voters-sim-engine image, see go/cmd/sim-engine:
+#   sim-manager  one replica holding a Postgres advisory lock: assigns the workers' constituency ranges, scales the
+#                sim-worker StatefulSet through its scale subresource, runs the simulated days and the polling-day cap,
+#                and serves the internal API that sim-api calls, on the cluster network only
+#   sim-worker   a StatefulSet without replicas, which the manager sets: each pod runs the daily tasks for the range in
+#                sim_shards numbered by its ordinal, and casts simulated votes on polling day
+# The database's host is the voters-db Service on a kind cluster, deploy/eks sets the RDS database's
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: sim-manager
+  namespace: ${nameSpace}
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: sim-manager
+  namespace: ${nameSpace}
+rules:
+  - apiGroups: ["apps"]
+    resources: ["statefulsets/scale"]
+    resourceNames: ["sim-worker"]
+    verbs: ["get", "patch", "update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: sim-manager
+  namespace: ${nameSpace}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: sim-manager
+subjects:
+  - kind: ServiceAccount
+    name: sim-manager
+    namespace: ${nameSpace}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sim-manager
+  namespace: ${nameSpace}
+  labels:
+    app: sim-manager
+spec:
+  selector:
+    app: sim-manager
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sim-manager
+  namespace: ${nameSpace}
+  labels:
+    app: sim-manager
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: sim-manager
+  template:
+    metadata:
+      labels:
+        app: sim-manager
+    spec:
+      serviceAccountName: sim-manager
+      automountServiceAccountToken: true
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: sim-manager
+          image: ${votersRegistry:=localhost:5001}/voters-sim-engine:${votersImageTag:=0.0.1}
+          imagePullPolicy: Always
+          args:
+            - --mode=manager
+          env:
+            - name: PGHOST
+              value: voters-db
+            - name: PGPORT
+              value: "5432"
+            - name: PGDATABASE
+              value: voters
+            - name: PGUSER
+              value: voters
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: voters-db
+                  key: PGPASSWORD
+            - name: GOMEMLIMIT
+              value: 100MiB
+          ports:
+            - name: http
+              containerPort: 8080
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 20
+            failureThreshold: 6
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 50m
+              memory: 32Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sim-worker
+  namespace: ${nameSpace}
+  labels:
+    app: sim-worker
+spec:
+  clusterIP: None
+  selector:
+    app: sim-worker
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: sim-worker
+  namespace: ${nameSpace}
+  labels:
+    app: sim-worker
+spec:
+  # No replicas: sim-manager sets them from the simulator's workers.count
+  serviceName: sim-worker
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels:
+      app: sim-worker
+  template:
+    metadata:
+      labels:
+        app: sim-worker
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: sim-worker
+          image: ${votersRegistry:=localhost:5001}/voters-sim-engine:${votersImageTag:=0.0.1}
+          imagePullPolicy: Always
+          args:
+            - --mode=worker
+          env:
+            - name: PGHOST
+              value: voters-db
+            - name: PGPORT
+              value: "5432"
+            - name: PGDATABASE
+              value: voters
+            - name: PGUSER
+              value: voters
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: voters-db
+                  key: PGPASSWORD
+            - name: GOMEMLIMIT
+              value: 200MiB
+          ports:
+            - name: http
+              containerPort: 8080
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 20
+            failureThreshold: 6
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 50m
+              memory: 32Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true

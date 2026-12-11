@@ -9,6 +9,7 @@
     <packaging>pom</packaging>
     <modules>
         <module>voters-api</module>
+        <module>simulator/api</module>
     </modules>
     <properties>
         <java.version>21</java.version>

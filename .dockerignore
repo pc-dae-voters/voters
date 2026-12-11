@@ -1,0 +1,22 @@
+# Docker build context is the repository root, see voters-api/Dockerfile, simulator/Dockerfile, db/Dockerfile and
+# db/loader.Dockerfile, built by bin/build-images.sh. go/Dockerfile's context is go/
+*
+!pom.xml
+!voters-api/pom.xml
+!voters-api/src
+!simulator/api/pom.xml
+!simulator/api/src
+!simulator/ui
+simulator/ui/node_modules
+simulator/ui/dist
+simulator/api/src/main/resources/static/simulator
+!bin/create-tables.sh
+!bin/upgrade-db.sh
+!bin/load-elections.sh
+!db/*.sql
+!db/*.txt
+!db/docker-init.sh
+!db/*.py
+!db/requirements.txt
+!bin/load-data.sh
+!bin/kind-load-data.sh
