@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -37,7 +38,10 @@ func main() {
 	interval := flag.Duration("interval", time.Second, "time between ticks")
 	workerSet := flag.String("worker-statefulset", "sim-worker", "the worker StatefulSet the manager scales")
 	shardFlag := flag.Int("shard", -1, "the worker's shard, by default the ordinal in the pod's name")
+	workers := flag.Int("workers", envInt("SIM_WORKERS", manager.DefaultWorkers),
+		"the manager's worker count until one is set through sim-api, default SIM_WORKERS or 2")
 	flag.Parse()
+	manager.DefaultWorkers = *workers
 	log := slog.New(slog.NewJSONHandler(os.Stdout, nil)).With("mode", *mode)
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -192,4 +196,12 @@ func runWorker(ctx context.Context, listen string, interval time.Duration, shard
 		case <-ticker.C:
 		}
 	}
+}
+
+// envInt is the environment variable's integer value, or def if it isn't set or isn't a number.
+func envInt(name string, def int) int {
+	if n, err := strconv.Atoi(os.Getenv(name)); err == nil {
+		return n
+	}
+	return def
 }

@@ -400,7 +400,7 @@ Each worker finds its range from `sim_shards`, using the ordinal in its pod name
 
 | Key | Default | |
 |---|---|---|
-| `workers.count` | 2 | 1 to 32 |
+| `workers.count` | unset: sim-manager's `SIM_WORKERS`, 2 by default, 6 on EKS | 1 to 32 |
 | `births.perThousand` | 10 | per year |
 | `deaths.model` | The loader's age curve | |
 | `registration.at18Probability`, `registration.delayDays` | 0.9, 0–30 | |

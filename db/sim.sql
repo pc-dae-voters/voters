@@ -13,8 +13,8 @@ CREATE TABLE IF NOT EXISTS sim_config (
 
 COMMENT ON TABLE sim_config IS 'The simulator''s settings, population rates, voting and workers.';
 
+-- workers.count isn't set, so the sim-manager's SIM_WORKERS, 2 by default, applies until it's set through sim-api
 INSERT INTO sim_config (key, value) VALUES
-('workers.count', '2'),
 ('births.perThousand', '10'),
 ('deaths.gompertzA', '0.00003'),
 ('deaths.gompertzB', '0.1'),

@@ -32,7 +32,7 @@ function usage() {
     echo "  --users-only          Don't reload the data, only upload test-people.json and add the access control"
     echo "                        tables, if they don't exist, the test people and the citizens' users, see"
     echo "                        bin/load-users.sh. The data upload only sends new or changed files anyway"
-    echo "  --num-people <n>      The number of synthetic people the data load creates, default load-data.sh's 100000"
+    echo "  --num-people <n>      The number of synthetic people the data load creates, default 1000000"
     echo "  --timeout <duration>  How long to wait for each part of the infrastructure, default 60m"
     echo "  --debug               Enable debug mode (set -x)."
     exit 1
@@ -65,7 +65,7 @@ SKIP_DATA_LOAD=false
 USERS_ONLY=false
 DATA_FOLDER="../data"
 TIMEOUT="60m"
-NUM_PEOPLE=""
+NUM_PEOPLE="1000000"
 
 while [[ $# -gt 0 ]]; do
     case "$1" in

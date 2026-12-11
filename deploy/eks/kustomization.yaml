@@ -32,6 +32,10 @@ patches:
       - op: replace
         path: /spec/template/spec/containers/0/env/0/value
         value: voters-db.${dnsSuffix}
+      # The simulation workers until a count is set through the simulator, the app's simWorkers config
+      - op: add
+        path: /spec/template/spec/containers/0/args/-
+        value: --workers=${simWorkers:=6}
   - target:
       kind: StatefulSet
       name: sim-worker

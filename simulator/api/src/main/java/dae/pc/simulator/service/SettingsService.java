@@ -78,6 +78,13 @@ public class SettingsService {
         jdbc.query("SELECT key, value::text FROM sim_config ORDER BY key", rs -> {
             values.set(rs.getString(1), read(rs.getString(2)));
         });
+        if (!values.has("workers.count")) {
+            // Not set, the manager's default applies, its SIM_WORKERS
+            JsonNode status = manager.statusOrNull();
+            if (status != null && status.hasNonNull("requestedWorkers")) {
+                values.set("workers.count", status.get("requestedWorkers"));
+            }
+        }
         return Map.of("values", values, "settings", SETTINGS);
     }
 

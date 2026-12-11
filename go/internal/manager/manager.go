@@ -286,9 +286,13 @@ func readShards(ctx context.Context, q db.Querier) ([]shardRow, error) {
 	})
 }
 
-// WorkerCount is workers.count, 1 to 32.
+// DefaultWorkers is the worker count when sim_config has no workers.count, i.e. it hasn't been set through sim-api,
+// sim-engine's --workers or SIM_WORKERS.
+var DefaultWorkers = 2
+
+// WorkerCount is workers.count, or DefaultWorkers, 1 to 32.
 func WorkerCount(cfg simconfig.Config) int {
-	return min(max(cfg.Int("workers.count", 2), 1), 32)
+	return min(max(cfg.Int("workers.count", DefaultWorkers), 1), 32)
 }
 
 // assign plans the ranges again if needed and scales the workers to match.
