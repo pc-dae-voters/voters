@@ -49,3 +49,9 @@ variable "ingress_private_zone_id" {
   description = "The EKS cluster's ingress domain's private hosted zone, the database's host name, voters-db.<domain>, is added to it"
   type        = string
 }
+
+variable "db_instance_class" {
+  description = "The database's instance class, a db.t3.micro processes a simulated day of a million people too slowly"
+  type        = string
+  default     = "db.t3.medium"
+}

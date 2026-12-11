@@ -79,6 +79,8 @@ run_python_loader "load-names-from-csv.py" --names-data-folder "$NAMES_FOLDER" -
 run_python_loader "load-places.py" --addresses-folder "$ADDRESSES_FOLDER"
 run_python_loader "load-address-places.py" --input-folder "$ADDRESSES_FOLDER"
 run_python_loader "load-addresses.py" --input-folder "$ADDRESSES_FOLDER"
+# More addresses for a large population, about 2.4 people each, none for a small one
+run_python_loader "invent-addresses.py" --num-people "$NUM_PEOPLE" --random-seed "$RANDOM_SEED"
 run_python_loader "load-synthetic-people.py" --num-people "$NUM_PEOPLE" --random-seed "$RANDOM_SEED"
 run_python_loader "load-voters.py" --num-people "$NUM_PEOPLE" --random-seed "$RANDOM_SEED"
 # The known test people, always loaded, before the citizens' users so theirs keep their usernames, and before the

@@ -16,6 +16,8 @@ resource "aws_db_instance" "default" {
   engine               = "postgres"
   engine_version       = var.engine_version
   instance_class       = var.instance_class
+  # Instance class and other changes apply now, not in the maintenance window
+  apply_immediately    = true
   db_name              = var.db_name
   username             = var.db_username
   password             = var.db_password

@@ -52,6 +52,7 @@ module "database" {
   source = "../modules/rds"
 
   db_name                = var.db_name
+  instance_class         = var.db_instance_class
   subnet_ids             = data.terraform_remote_state.vpc.outputs.private_subnet_ids
   db_username            = var.db_username
   db_password            = var.db_password
