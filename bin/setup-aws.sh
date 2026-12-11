@@ -32,6 +32,7 @@ function usage() {
     echo "  --users-only          Don't reload the data, only upload test-people.json and add the access control"
     echo "                        tables, if they don't exist, the test people and the citizens' users, see"
     echo "                        bin/load-users.sh. The data upload only sends new or changed files anyway"
+    echo "  --num-people <n>      The number of synthetic people the data load creates, default load-data.sh's 100000"
     echo "  --timeout <duration>  How long to wait for each part of the infrastructure, default 60m"
     echo "  --debug               Enable debug mode (set -x)."
     exit 1
@@ -64,11 +65,16 @@ SKIP_DATA_LOAD=false
 USERS_ONLY=false
 DATA_FOLDER="../data"
 TIMEOUT="60m"
+NUM_PEOPLE=""
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --help)
             usage
+            ;;
+        --num-people)
+            NUM_PEOPLE="$2"
+            shift 2
             ;;
         --data-folder)
             DATA_FOLDER="$2"
@@ -196,7 +202,7 @@ if [[ "${SKIP_DATA_LOAD}" == "false" ]]; then
         log_error "Failed to create the database tables. Aborting."
         exit 1
     fi
-    if ! mgr_ssh "cd /home/ec2-user/pc-dae-voters && ./bin/load-data.sh"; then
+    if ! mgr_ssh "cd /home/ec2-user/pc-dae-voters && ${NUM_PEOPLE:+NUM_PEOPLE=${NUM_PEOPLE} }./bin/load-data.sh"; then
         log_error "Data loading failed. Check the loader output above. Aborting."
         exit 1
     fi
