@@ -512,7 +512,6 @@ func (m *Manager) finishDay(ctx context.Context, day time.Time) error {
 	})
 }
 
-// cap slows the clock to pollingDayMaxRate from 18:00 the evening before polling day until the polls close (D6).
 // lockForecasts locks the forecasts of elections whose polling day has started, so the voting follows the saved one.
 func (m *Manager) lockForecasts(ctx context.Context) error {
 	n, err := db.Run(ctx, m.Pool, `
@@ -525,6 +524,8 @@ func (m *Manager) lockForecasts(ctx context.Context) error {
 	return err
 }
 
+// cap slows the clock to pollingDayMaxRate from 18:00 the evening before polling day until the polls close (D6), and
+// holds it at real time until the day before polling day is processed.
 func (m *Manager) cap(ctx context.Context, cfg simconfig.Config) error {
 	c, err := readClock(ctx, m.Pool)
 	if err != nil {
@@ -532,15 +533,21 @@ func (m *Manager) cap(ctx context.Context, cfg simconfig.Config) error {
 	}
 	maxRate := min(max(cfg.Float("pollingDayMaxRate", 24), 1), 1440)
 	var name string
+	var pollingDay time.Time
 	err = m.Pool.QueryRow(ctx, `
-        SELECT name FROM elections WHERE status IN ('SCHEDULED', 'OPEN')
-          AND sim_now() >= election_date - INTERVAL '6 hours' ORDER BY election_date, id LIMIT 1`).Scan(&name)
+        SELECT name, election_date FROM elections WHERE status IN ('SCHEDULED', 'OPEN')
+          AND sim_now() >= election_date - INTERVAL '6 hours' ORDER BY election_date, id LIMIT 1`).Scan(&name, &pollingDay)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return err
 	}
 	want := c.rate
 	cappedBy := ""
-	if name != "" && c.rate > maxRate {
+	switch {
+	case name != "" && (!c.hasProcessed || c.processed.Before(pollingDay.AddDate(0, 0, -1))):
+		// Votes are cast only once the day before polling day is processed: hold the clock at real time until it is,
+		// so the polls don't close before anyone could vote
+		want, cappedBy = 1, name+" (waiting for the day before polling day to be processed)"
+	case name != "" && c.rate > maxRate:
 		want, cappedBy = maxRate, name
 	}
 	m.mu.Lock()
