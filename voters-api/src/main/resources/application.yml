@@ -73,6 +73,9 @@ voters:
     # The administrator added at startup if it doesn't exist, a random password is logged if it isn't set
     admin-username: ${VOTERS_ADMIN_USERNAME:admin}
     admin-password: ${VOTERS_ADMIN_PASSWORD:}
+    # The simulator's user, added at startup if its password is set, see security.AdminBootstrap
+    simulator-username: ${VOTERS_SIMULATOR_USERNAME:simulator}
+    simulator-password: ${VOTERS_SIMULATOR_PASSWORD:}
     # The key tokens are signed with, at least 32 bytes, base64 or text, the auth_keys table's newest key if not set
     jwt-secret: ${VOTERS_JWT_SECRET:}
     # How long tokens are valid for, and the longest a sign in can ask for, ISO 8601 durations

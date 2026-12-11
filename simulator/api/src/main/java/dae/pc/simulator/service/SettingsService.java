@@ -55,6 +55,8 @@ public class SettingsService {
         SETTINGS.put("nominations.autoFill", new Setting("option", 0, 0,
                 List.of("NATIONAL_AND_BY_ELECTION", "NATIONAL", "BY_ELECTION", "NONE"), "Elections the simulator nominates for"));
         SETTINGS.put("pollingDayMaxRate", Setting.number(1, 1440, "Fastest clock rate on polling day"));
+        SETTINGS.put("population.mode", new Setting("option", 0, 0, List.of("api", "direct"),
+                "Record births, deaths, marriages, moves and registrations through the voters API, or in the database"));
         SETTINGS.put("voting.enabled", new Setting("boolean", 0, 0, null, "The simulator votes on polling day"));
         SETTINGS.put("voting.hourlyWeights", new Setting("weights", 0, 1000, null, "Share of the day's votes in each hour"));
         SETTINGS.put("voting.mode", new Setting("option", 0, 0, List.of("api", "direct"),

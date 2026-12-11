@@ -146,6 +146,8 @@ def main():
     parser = argparse.ArgumentParser(description="Generate and insert synthetic people data into a PostgreSQL database.")
     parser.add_argument("--num-people", type=int, default=1000, help="Number of people to generate")
     parser.add_argument("--random-seed", type=int, help="Optional random seed for reproducibility")
+    parser.add_argument("--start-at", choices=["people", "marriages"], default="people",
+                        help="marriages resumes a load whose people and deaths are done, e.g. one stopped in its marriages")
 
     args = parser.parse_args()
 
@@ -187,7 +189,8 @@ def main():
         generated_citizens_dob = [] 
 
         with conn.cursor() as cursor:
-            for i in range(args.num_people):
+            # Resuming at the marriages, the people and their deaths are already there
+            for i in range(args.num_people if args.start_at == "people" else 0):
                 gender = random.choice(['M', 'F'])
                 first_name_id = None
                 
@@ -307,35 +310,53 @@ def main():
             
             marriages_created = 0
             used_citizens = set()
-            
+
+            # The eligible by gender and year of birth, so a partner within 10 years of age is found in the 21 years'
+            # lists, not by comparing everyone with everyone, which takes days for a million people
+            by_year = {}
+            for person in eligible_citizens:
+                by_year.setdefault((person[1], person[3].year), []).append(person)
+
+            def choose_partner(citizen_id, gender, birth_date):
+                """A random unmarried eligible citizen of the gender within about 10 years of age, None if there's none."""
+                keys = [(gender, birth_date.year + d) for d in range(-10, 11) if (gender, birth_date.year + d) in by_year]
+                while keys:
+                    weights = [len(by_year[k]) for k in keys]
+                    if sum(weights) == 0:
+                        return None
+                    key = random.choices(keys, weights=weights)[0]
+                    people = by_year[key]
+                    i = random.randrange(len(people))
+                    candidate = people[i]
+                    if candidate[0] in used_citizens:
+                        # Married already, take them out of the list
+                        people[i] = people[-1]
+                        people.pop()
+                        continue
+                    if candidate[0] == citizen_id or abs(calculate_age(birth_date, today) - calculate_age(candidate[3], today)) > 10:
+                        # Themselves, or just too far apart in age: try the lists again, unless that's all there is
+                        if len(people) == 1 and len(keys) == 1:
+                            return None
+                        if random.random() < 0.01:
+                            return None
+                        continue
+                    return candidate
+                return None
+
             for citizen_id, gender, surname_id, birth_date in eligible_citizens:
                 if citizen_id in used_citizens:
                     continue
-                
+
                 # Only 90% of eligible citizens get married
                 if random.random() > 0.9:
                     continue
-                
-                # Find potential partners
-                potential_partners = []
-                for other_id, other_gender, other_surname_id, other_birth_date in eligible_citizens:
-                    if other_id == citizen_id or other_id in used_citizens:
-                        continue
-                    
-                    # Calculate age difference
-                    age_diff = abs(calculate_age(birth_date, today) - calculate_age(other_birth_date, today))
-                    
-                    # 98% opposite gender, 2% same gender
-                    if random.random() < 0.98:
-                        if gender != other_gender and age_diff <= 10:  # Similar age, opposite gender
-                            potential_partners.append((other_id, other_gender, other_surname_id, other_birth_date))
-                    else:
-                        if gender == other_gender and age_diff <= 10:  # Similar age, same gender
-                            potential_partners.append((other_id, other_gender, other_surname_id, other_birth_date))
-                
-                if potential_partners:
-                    # Select a partner
-                    partner_id, partner_gender, partner_surname_id, partner_birth_date = random.choice(potential_partners)
+
+                # 98% opposite gender, 2% same gender
+                partner_gender_wanted = gender if random.random() >= 0.98 else ('F' if gender == 'M' else 'M')
+                partner = choose_partner(citizen_id, partner_gender_wanted, birth_date)
+
+                if partner:
+                    partner_id, partner_gender, partner_surname_id, partner_birth_date = partner
                     
                     # Calculate marriage date
                     marriage_date = get_marriage_date(birth_date, today)

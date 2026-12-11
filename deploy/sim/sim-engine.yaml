@@ -191,6 +191,13 @@ spec:
             # Polling day's votes go through the voters API, as the citizens', unless voting.mode is direct
             - name: VOTERS_API_URL
               value: http://voters-api:8080
+            # Births, deaths, marriages, moves and registrations go through the voters API as its simulator user,
+            # unless population.mode is direct, see voters-api's security.AdminBootstrap
+            - name: VOTERS_SIMULATOR_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: voters-db
+                  key: PGPASSWORD
           ports:
             - name: http
               containerPort: 8080

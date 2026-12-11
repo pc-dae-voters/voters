@@ -28,6 +28,11 @@ import java.util.Map;
  * If VOTERS_ADMIN_PASSWORD is set, it's always the administrator's password: it's reset to it on every start if it
  * differs, which signs the administrator out everywhere, and it can't be changed through the API, see
  * isPasswordManaged. Otherwise the administrator is added with a random password, which is logged, and can be changed.
+ * <p>
+ * If VOTERS_SIMULATOR_PASSWORD is set, the simulator's user, voters.security.simulator-username, default simulator, is
+ * added too, with that password, which always wins in the same way, and READ, CREATE and UPDATE nationally in the voters,
+ * registrars and citizens scopes, so the simulator records births, deaths, marriages, moves and registrations through
+ * the API, see docs/spec/elections.md section 10.5.
  */
 @Component
 public class AdminBootstrap implements ApplicationRunner {
@@ -40,24 +45,34 @@ public class AdminBootstrap implements ApplicationRunner {
     private final TransactionTemplate transaction;
     private final String username;
     private final String password;
+    private final String simulatorUsername;
+    private final String simulatorPassword;
+
+    /** The simulator's scopes, each with READ, CREATE and UPDATE nationally. */
+    static final List<String> SIMULATOR_SCOPES = List.of("voters", "registrars", "citizens");
 
     public AdminBootstrap(UserRepository userRepository, AccessControl accessControl, PasswordEncoder passwordEncoder,
                           PlatformTransactionManager transactionManager,
                           @Value("${voters.security.admin-username:admin}") String username,
-                          @Value("${voters.security.admin-password:}") String password) {
+                          @Value("${voters.security.admin-password:}") String password,
+                          @Value("${voters.security.simulator-username:simulator}") String simulatorUsername,
+                          @Value("${voters.security.simulator-password:}") String simulatorPassword) {
         this.userRepository = userRepository;
         this.accessControl = accessControl;
         this.passwordEncoder = passwordEncoder;
         this.transaction = new TransactionTemplate(transactionManager);
         this.username = username;
         this.password = password;
+        this.simulatorUsername = simulatorUsername;
+        this.simulatorPassword = simulatorPassword;
     }
 
     /**
      * Whether the user's password is VOTERS_ADMIN_PASSWORD, so it can't be changed through the API.
      */
     public boolean isPasswordManaged(User user) {
-        return !password.isBlank() && username.equals(user.getUsername());
+        return !password.isBlank() && username.equals(user.getUsername())
+                || !simulatorPassword.isBlank() && simulatorUsername.equals(user.getUsername());
     }
 
     @Override
@@ -67,6 +82,14 @@ public class AdminBootstrap implements ApplicationRunner {
         } catch (RuntimeException e) {
             // E.g. the users tables haven't been created, see README.md, the API still starts
             log.error("Can't add the administrator user {}: {}", username, e.getMessage());
+        }
+        if (simulatorPassword.isBlank()) {
+            return;
+        }
+        try {
+            transaction.executeWithoutResult(status -> addSimulator());
+        } catch (RuntimeException e) {
+            log.error("Can't add the simulator user {}: {}", simulatorUsername, e.getMessage());
         }
     }
 
@@ -111,5 +134,35 @@ public class AdminBootstrap implements ApplicationRunner {
         admin.setPassword(passwordEncoder.encode(adminPassword));
         admin.setContext(context);
         userRepository.save(admin);
+    }
+
+    private void addSimulator() {
+        Map<String, Object> scopes = new LinkedHashMap<>();
+        for (String scope : SIMULATOR_SCOPES) {
+            scopes.put(scope, Map.of("national", List.of("READ", "CREATE", "UPDATE")));
+        }
+        Map<String, Object> context = new LinkedHashMap<>();
+        context.put("scopes", scopes);
+        accessControl.parse(context);
+
+        User user = userRepository.findByUsername(simulatorUsername).orElse(null);
+        if (user == null) {
+            user = new User();
+            user.setUsername(simulatorUsername);
+            user.setContext(context);
+            user.setPassword(passwordEncoder.encode(simulatorPassword));
+            userRepository.save(user);
+            log.info("Added the simulator user {}", simulatorUsername);
+            return;
+        }
+        if (!context.equals(user.getContext())) {
+            user.setContext(context);
+            log.info("Gave the simulator user {} its roles", simulatorUsername);
+        }
+        if (!passwordEncoder.matches(simulatorPassword, user.getPassword())) {
+            user.setPassword(passwordEncoder.encode(simulatorPassword));
+            user.setTokenVersion(user.getTokenVersion() + 1);
+            log.info("Reset the simulator user {}'s credentials, signing it out", simulatorUsername);
+        }
     }
 }
