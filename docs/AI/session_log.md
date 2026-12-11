@@ -312,3 +312,16 @@ access-control.md and the spec, v0.3, with implementation notes.
 CLAUDE.md, go/README.md, simulator/README.md, deploy/kind/README.md, docs/spec/elections.md,
 docs/spec/access-control.md, docs/AI/session_log.md; aws-eks-voters: local-cluster and target-cluster
 apps/inputs/apps.yaml
+
+## 11 December 2026: EKS by-election test, release 0.1.1
+
+Tested the by-election end to end on EKS. The first run's polls closed before any votes because advancing the clock
+left processing behind on RDS (a db.t3.micro, 20 to 25 seconds a task). Fixed: the polling-day cap now holds the clock
+at real time until the day before polling day is processed. Sped processing up about three times: upgrade-db sets
+addresses' constituency_id from their postcodes and address_constituencies looks up the rest by index, instead of
+joining all 1.7 million con-postcodes rows. Released 0.1.1 to kind and EKS. The rerun on EKS: nominations, voting,
+declaration (CON, turnout 0.59), the vacancy filled and the parliament updated.
+
+**Files modified:** go/internal/manager/manager.go, db/extras.sql, voters-api/pom.xml, simulator/api/pom.xml,
+go/README.md, docs/spec/elections.md, docs/AI/session_log.md; aws-eks-voters: local-cluster and target-cluster
+apps/inputs/apps.yaml
