@@ -65,11 +65,11 @@ spec:
               containerPort: 5432
           readinessProbe:
             exec:
-              command: ["pg_isready", "-h", "127.0.0.1", "-d", "voters"]
+              command: ["pg_isready", "-h", "127.0.0.1", "-U", "voters", "-d", "voters"]
             periodSeconds: 10
           livenessProbe:
             exec:
-              command: ["pg_isready", "-h", "127.0.0.1", "-d", "voters"]
+              command: ["pg_isready", "-h", "127.0.0.1", "-U", "voters", "-d", "voters"]
             initialDelaySeconds: 30
             periodSeconds: 30
           resources:
