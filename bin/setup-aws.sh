@@ -202,11 +202,17 @@ if [[ "${SKIP_DATA_LOAD}" == "false" ]]; then
         log_error "Failed to create the database tables. Aborting."
         exit 1
     fi
-    if ! mgr_ssh "cd /home/ec2-user/pc-dae-voters && ${NUM_PEOPLE:+NUM_PEOPLE=${NUM_PEOPLE} }./bin/load-data.sh"; then
-        log_error "Data loading failed. Check the loader output above. Aborting."
+    # The load runs on the manager instance as the voters-load systemd unit, taking hours for a million people, so it
+    # needs neither this machine nor this session: follow it with
+    #   ./bin/mgr-ssh.sh 'tail -f ~/load-data.log'   or   ./bin/mgr-ssh.sh 'systemctl status voters-load'
+    mgr_ssh "sudo systemctl reset-failed voters-load 2>/dev/null; sudo systemd-run --unit=voters-load --uid=ec2-user \
+        --working-directory=/home/ec2-user/pc-dae-voters --setenv=HOME=/home/ec2-user --setenv=PYTHONUNBUFFERED=1 \
+        ${NUM_PEOPLE:+--setenv=NUM_PEOPLE=${NUM_PEOPLE} }-p StandardOutput=truncate:/home/ec2-user/load-data.log \
+        /home/ec2-user/pc-dae-voters/bin/load-data.sh" || {
+        log_error "Couldn't start the data load. Aborting."
         exit 1
-    fi
-    log_success "Data loaded into the database"
+    }
+    log_success "Data load started on the manager instance, the voters-load unit, logging to ~/load-data.log"
 else
     log_warning "Skipping data load (--skip-data-load or --users-only specified)"
 fi

@@ -5,6 +5,10 @@
 //
 // ballots, counting those people cast themselves, for random eligible voters who haven't voted and aren't excluded.
 // Each choice is drawn from the contest's forecast, so the result follows the projection.
+//
+// With voting.mode api, the default when the worker has the voters API's address, each chosen voter signs in to the
+// voters API, gets their ballot and votes, as a citizen does, see api.go, so polling day is a load test of the API.
+// Otherwise, voting.mode direct, the ballots are inserted in the database.
 package voting
 
 import (
@@ -22,6 +26,7 @@ import (
 	"github.com/pc-dae-voters/voters/go/internal/db"
 	"github.com/pc-dae-voters/voters/go/internal/forecast"
 	"github.com/pc-dae-voters/voters/go/internal/simconfig"
+	"github.com/pc-dae-voters/voters/go/internal/votersapi"
 )
 
 // MaxBatch is the most ballots cast in a contest in one tick, so a tick stays short when the clock jumps.
@@ -83,6 +88,10 @@ type electorate struct {
 type Voter struct {
 	Pool *pgxpool.Pool
 	Log  *slog.Logger
+	// API is the voters API, nil if the worker hasn't its address
+	API *votersapi.Client
+	// Metric adds to a counter, e.g. the worker's /metrics
+	Metric func(name string, value float64)
 
 	mu        sync.Mutex
 	elections map[int]*election
@@ -139,6 +148,9 @@ func (v *Voter) Vote(ctx context.Context, shard int, constituencies []int, cfg s
 	}
 	v.prune(contests)
 	weights := cfg.HourlyWeights()
+	if v.API != nil && cfg.String("voting.mode", "api") == "api" {
+		return v.voteAPI(ctx, contests, weights, cfg)
+	}
 	total := 0
 	for _, c := range contests {
 		n, err := v.voteIn(ctx, c, weights, cfg)
@@ -222,25 +234,35 @@ func (v *Voter) electorate(ctx context.Context, c openContest) (int64, error) {
 	return n, nil
 }
 
-func (v *Voter) voteIn(ctx context.Context, c openContest, weights map[int]float64, cfg simconfig.Config) (int, error) {
+// shortfall is the contest's forecast and how many more ballots it should have by now, 0 if it has enough or no
+// candidates.
+func (v *Voter) shortfall(ctx context.Context, c openContest, weights map[int]float64, cfg simconfig.Config) (forecast.Result, int64, error) {
 	e, err := v.forecast(ctx, c.election, cfg)
 	if err != nil {
-		return 0, err
+		return forecast.Result{}, 0, err
 	}
 	res, ok := e.results[c.id]
 	if !ok || len(res.Candidates) == 0 {
-		return 0, nil
+		return res, 0, nil
 	}
 	electors, err := v.electorate(ctx, c)
 	if err != nil {
-		return 0, err
+		return res, 0, err
 	}
 	target := Target(res.Turnout, electors, CDF(weights, c.open, c.close, c.now))
 	var cast int64
 	if err := v.Pool.QueryRow(ctx, "SELECT count(*) FROM ballot_papers WHERE contest_id = $1", c.id).Scan(&cast); err != nil {
+		return res, 0, err
+	}
+	return res, max(target-cast, 0), nil
+}
+
+func (v *Voter) voteIn(ctx context.Context, c openContest, weights map[int]float64, cfg simconfig.Config) (int, error) {
+	res, need, err := v.shortfall(ctx, c, weights, cfg)
+	if err != nil {
 		return 0, err
 	}
-	need := min(target-cast, MaxBatch)
+	need = min(need, MaxBatch)
 	if need <= 0 {
 		return 0, nil
 	}
