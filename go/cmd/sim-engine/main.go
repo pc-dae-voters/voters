@@ -27,6 +27,7 @@ import (
 	"github.com/pc-dae-voters/voters/go/internal/k8s"
 	"github.com/pc-dae-voters/voters/go/internal/lock"
 	"github.com/pc-dae-voters/voters/go/internal/manager"
+	"github.com/pc-dae-voters/voters/go/internal/votersapi"
 	"github.com/pc-dae-voters/voters/go/internal/worker"
 )
 
@@ -42,6 +43,8 @@ func main() {
 		"the fewest workers the manager chooses, unless a count is set through sim-api, default SIM_MIN_WORKERS or 1")
 	maxWorkers := flag.Int("max-workers", envInt("SIM_MAX_WORKERS", manager.MaxWorkers),
 		"the most workers the manager chooses, unless a count is set through sim-api, default SIM_MAX_WORKERS or 4")
+	votersAPI := flag.String("voters-api", os.Getenv("VOTERS_API_URL"),
+		"the voters API the workers vote and record the population's events through, e.g. http://voters-api:8080, default VOTERS_API_URL, none votes in the database")
 	flag.Parse()
 	manager.MinWorkers, manager.MaxWorkers = *minWorkers, *maxWorkers
 	log := slog.New(slog.NewJSONHandler(os.Stdout, nil)).With("mode", *mode)
@@ -52,7 +55,7 @@ func main() {
 	case "manager":
 		err = runManager(ctx, *listen, *interval, *workerSet, log)
 	case "worker":
-		err = runWorker(ctx, *listen, *interval, *shardFlag, log)
+		err = runWorker(ctx, *listen, *interval, *shardFlag, *votersAPI, log)
 	default:
 		err = fmt.Errorf("--mode must be manager or worker")
 	}
@@ -141,7 +144,7 @@ func runManager(ctx context.Context, listen string, interval time.Duration, work
 	}
 }
 
-func runWorker(ctx context.Context, listen string, interval time.Duration, shardFlag int, log *slog.Logger) error {
+func runWorker(ctx context.Context, listen string, interval time.Duration, shardFlag int, votersAPI string, log *slog.Logger) error {
 	shard := shardFlag
 	if shard < 0 {
 		hostname, _ := os.Hostname()
@@ -161,9 +164,14 @@ func runWorker(ctx context.Context, listen string, interval time.Duration, shard
 	mux := http.NewServeMux()
 	mux.Handle("/", status.Handler())
 	defer serve(listen, mux, log)()
-	log.Info("sim worker started", "version", version)
+	log.Info("sim worker started", "version", version, "votersAPI", votersAPI)
 
-	w := &worker.Worker{Pool: pool, Log: log, Shard: shard, Steps: steps(log), Vote: voter(pool, log)}
+	var api *votersapi.Client
+	if votersAPI != "" {
+		api = votersapi.New(votersAPI, 64)
+	}
+	w := &worker.Worker{Pool: pool, Log: log, Shard: shard, Steps: steps(pool, log, api, status.Add),
+		Vote: voter(pool, log, api, status.Add)}
 	// Idle workers look for the next day's task four times a tick, so catching up isn't held back
 	ticker := time.NewTicker(max(interval/4, 50*time.Millisecond))
 	defer ticker.Stop()

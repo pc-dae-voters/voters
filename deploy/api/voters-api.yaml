@@ -67,6 +67,13 @@ spec:
                   name: voters-db
                   key: ADMIN_PASSWORD
                   optional: true
+            # The simulator's user, which records population events through the API. It shares the database's
+            # credential: whoever holds that can already change every record
+            - name: VOTERS_SIMULATOR_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: voters-db
+                  key: PGPASSWORD
             - name: VOTERS_JWT_SECRET
               valueFrom:
                 secretKeyRef:

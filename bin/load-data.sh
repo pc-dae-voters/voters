@@ -73,15 +73,19 @@ function run_python_loader() {
 
 echo "Starting data loading process..."
 
-run_python_loader "load-constituencies.py" --csv-file "$CONSTITUENCIES_CSV"
-run_python_loader "load-con-postcodes.py" --csv-file "$CON_POSTCODES_CSV"
-run_python_loader "load-names-from-csv.py" --names-data-folder "$NAMES_FOLDER" --random-seed "$RANDOM_SEED"
-run_python_loader "load-places.py" --addresses-folder "$ADDRESSES_FOLDER"
-run_python_loader "load-address-places.py" --input-folder "$ADDRESSES_FOLDER"
-run_python_loader "load-addresses.py" --input-folder "$ADDRESSES_FOLDER"
-# More addresses for a large population, about 2.4 people each, none for a small one
-run_python_loader "invent-addresses.py" --num-people "$NUM_PEOPLE" --random-seed "$RANDOM_SEED"
-run_python_loader "load-synthetic-people.py" --num-people "$NUM_PEOPLE" --random-seed "$RANDOM_SEED"
+# START_AT=marriages resumes a load stopped in load-synthetic-people.py's marriages, its people and deaths done
+START_AT="${START_AT:-people}"
+if [[ "${START_AT}" == "people" ]]; then
+    run_python_loader "load-constituencies.py" --csv-file "$CONSTITUENCIES_CSV"
+    run_python_loader "load-con-postcodes.py" --csv-file "$CON_POSTCODES_CSV"
+    run_python_loader "load-names-from-csv.py" --names-data-folder "$NAMES_FOLDER" --random-seed "$RANDOM_SEED"
+    run_python_loader "load-places.py" --addresses-folder "$ADDRESSES_FOLDER"
+    run_python_loader "load-address-places.py" --input-folder "$ADDRESSES_FOLDER"
+    run_python_loader "load-addresses.py" --input-folder "$ADDRESSES_FOLDER"
+    # More addresses for a large population, about 2.4 people each, none for a small one
+    run_python_loader "invent-addresses.py" --num-people "$NUM_PEOPLE" --random-seed "$RANDOM_SEED"
+fi
+run_python_loader "load-synthetic-people.py" --num-people "$NUM_PEOPLE" --random-seed "$RANDOM_SEED" --start-at "$START_AT"
 run_python_loader "load-voters.py" --num-people "$NUM_PEOPLE" --random-seed "$RANDOM_SEED"
 # The known test people, always loaded, before the citizens' users so theirs keep their usernames, and before the
 # elections' candidates are chosen, as the simulator and loaders leave them alone
