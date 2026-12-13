@@ -210,6 +210,8 @@ The images are on Docker Hub, `docker.io/paulcarltondae/voters-api`, `voters-ele
     --images voters-api,voters-election-manager,voters-sim-engine,voters-sim-api
 ```
 
+The `CI` and `CD` workflows, `.github/workflows`, do this: `CI` runs the Java, Go, UI and script checks for the files a change touches, and `CD` builds and pushes the affected images, tagged with the version in `voters-api/pom.xml`. A pull request that changes an image must set a new version in `voters-api/pom.xml` and `simulator/api/pom.xml`: each push to its branch pushes that tag, merging it to `main` pushes the release. `CD` needs the `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` repository secrets and doesn't build `voters-loader`, which needs the data folder.
+
 A database loaded before a release that adds tables needs them added: run `bin/upgrade-db.sh` in the `voters-debug` pod, or on the manager VM. It only adds what's missing, so it can be run again. The `deploy/api` folder has the API's manifests, `deploy/election-manager` and `deploy/sim` the election manager's and simulator's, used by `deploy/eks` and `deploy/kind`.
 
 Users must sign in, the administrator, `admin`, with the `voters-db` secret's `ADMIN_PASSWORD`, if the app's secret in `apps.yaml` has it, otherwise with the random password the API logs when it first starts, `kubectl logs -n voters deploy/voters-api | grep 'administrator user'`. Paul Carlton, `paul.carlton`, a test person in the data folder's `test-people.json`, is also an administrator, see [docs/spec/access-control.md](docs/spec/access-control.md#test-people).

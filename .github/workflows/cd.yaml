@@ -1,0 +1,83 @@
+# CD: builds and pushes the images the change affects to Docker Hub, tagged with the version in voters-api/pom.xml
+# (every image's tag, see bin/build-images.sh), for amd64 and arm64.
+# - A pull request branch: the pull request must change the version, so it doesn't overwrite a release, the build
+#   pushes the new tag. Each push to the branch pushes it again.
+# - A push to main, the merge: pushes the release version.
+# voters-loader isn't built here, it needs the data folder, build it with bin/build-images.sh.
+# Needs the DOCKERHUB_USERNAME and DOCKERHUB_TOKEN repository secrets, a Docker Hub access token that can push to
+# paulcarltondae's repositories.
+name: CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cd-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  REGISTRY: docker.io/paulcarltondae
+
+jobs:
+  changes:
+    # Not a fork's pull request, it can't read the secrets
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    outputs:
+      images: ${{ steps.changes.outputs.images }}
+      version_changed: ${{ steps.changes.outputs.version_changed }}
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: changes
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: bin/ci-changes.sh "${BASE}" "${GITHUB_SHA}" >> "${GITHUB_OUTPUT}"
+      - id: tag
+        run: |
+          tag="$(sed -n '/<artifactId>voters-api<\/artifactId>/{n;s:.*<version>\(.*\)</version>.*:\1:p;}' voters-api/pom.xml)"
+          echo "tag=${tag}" >> "${GITHUB_OUTPUT}"
+      - name: A pull request that changes an image must change the version
+        if: github.event_name == 'pull_request' && steps.changes.outputs.images != '' && steps.changes.outputs.version_changed != 'true'
+        run: |
+          echo "::error file=voters-api/pom.xml::This change affects ${{ steps.changes.outputs.images }}, so it needs a new version, set it in voters-api/pom.xml and simulator/api/pom.xml, so the images are pushed with a new tag"
+          exit 1
+
+  images:
+    needs: changes
+    if: needs.changes.outputs.images != ''
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [voters-api, voters-db, voters-election-manager, voters-sim-engine, voters-sim-api]
+    steps:
+      - name: Is this image affected?
+        id: affected
+        env:
+          IMAGES: ${{ needs.changes.outputs.images }}
+        run: |
+          if [[ ",${IMAGES}," == *",${{ matrix.image }},"* ]]; then echo "build=true" >> "${GITHUB_OUTPUT}"; else echo "build=false" >> "${GITHUB_OUTPUT}"; fi
+      - uses: actions/checkout@v4
+        if: steps.affected.outputs.build == 'true'
+      - uses: docker/setup-qemu-action@v3
+        if: steps.affected.outputs.build == 'true'
+      - uses: docker/setup-buildx-action@v3
+        if: steps.affected.outputs.build == 'true'
+      - uses: docker/login-action@v3
+        if: steps.affected.outputs.build == 'true'
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Build and push ${{ matrix.image }}:${{ needs.changes.outputs.tag }}
+        if: steps.affected.outputs.build == 'true'
+        run: >-
+          bin/build-images.sh --registry "${REGISTRY}" --platform linux/amd64,linux/arm64
+          --tag "${{ needs.changes.outputs.tag }}" --images "${{ matrix.image }}"

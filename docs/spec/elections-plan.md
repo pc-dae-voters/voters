@@ -181,7 +181,7 @@ Phase 6 (parliament screen) needs only phase 3. Phases 5 and 8 can run in parall
 | Version `voters-api` 0.1.0, and the new images at 0.1.0, built and pushed for both platforms | `bin/build-images.sh`, poms, Go version |
 | The cluster repository's app versions and any new inputs, for kind and EKS (straight to `main`) | `aws-eks-voters` `local-cluster` and `target-cluster` `apps/inputs/apps.yaml` |
 | A script to bring loaded databases up to date: the new tables, both loaders and `extras.sql` | `bin/load-elections.sh` |
-| Documentation | `README.md`, `CLAUDE.md`, `voters-api/README.md`, `voters-cli/README.md`, `simulator/README.md`, `go/README.md`, `docs/spec/access-control.md`, `docs/AI/session_log.md` |
+| Documentation | `README.md`, `CLAUDE.md`, `voters-api/README.md`, `voters-cli/README.md`, `simulator/README.md`, `go/README.md`, `docs/spec/access-control.md` |
 
 **Verification:** `check-elections.sh` on EKS, and one by-election run end to end there.
 
