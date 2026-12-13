@@ -237,7 +237,7 @@ const RESOURCES = {
       col('electionDate', 'Polling day', { sort: 'electionDate', date: true }),
       col('type', 'Type', { sort: 'type', render: r => r.type === 'NATIONAL' ? 'General election' : 'By-election' }),
       col('status', 'Status', { sort: 'status', render: r => statusPill(r.status) }),
-      col('constituency', 'Constituency', { link: link('constituencies', 'constituencyId') }),
+      col('constituency', 'Constituency', { sort: 'constituencyName', link: link('constituencies', 'constituencyId') }),
       col('contests', 'Contests', { num: true }),
     ],
     filters: [
@@ -250,7 +250,7 @@ const RESOURCES = {
       field('name', 'Name', { required: true, hint: 'e.g. General election 2029' }),
       field('electionDate', 'Polling day', { type: 'date', required: true, hint: 'After today' }),
       field('type', 'Type', { type: 'select', options: ['NATIONAL', 'BY_ELECTION'], labels: { NATIONAL: 'General election', BY_ELECTION: 'By-election' }, required: true, readonlyOnEdit: true }),
-      field('constituencyId', 'Constituency', { type: 'ref', ref: 'constituencies', readonlyOnEdit: true, hint: 'By-elections only' }),
+      field('constituencyId', 'Constituency', { type: 'ref', ref: 'constituencies', byName: true, readonlyOnEdit: true, hint: 'By-elections only' }),
       field('pollsOpen', 'Polls open', { type: 'time', hint: 'Defaults to 07:00' }),
       field('pollsClose', 'Polls close', { type: 'time', hint: 'Defaults to 22:00' }),
     ],
@@ -713,12 +713,18 @@ async function formInput(f, value, editing) {
   }
   if (f.type === 'json') return `<textarea ${attrs} rows="5">${esc(value ? JSON.stringify(value, null, 2) : '')}</textarea>`;
   if (f.type === 'password') return `<input type="password" autocomplete="new-password" ${attrs}>`;
+  if (f.type === 'ref' && f.byName) {
+    // The id is kept in a hidden input, the visible one takes a name and suggests the matching records as it is typed
+    return `<input type="text" id="f-${esc(f.name)}" list="dl-${esc(f.name)}" autocomplete="off" placeholder="Start typing a name" ${editing && f.readonlyOnEdit ? 'readonly' : ''}>
+      <datalist id="dl-${esc(f.name)}"></datalist><input type="hidden" name="${esc(f.name)}" value="${esc(value ?? '')}" ${f.required ? 'required' : ''}>`;
+  }
   const type = { date: 'date', time: 'time', number: 'number', ref: 'number' }[f.type] || 'text';
   return `<input type="${type}" ${type === 'number' ? 'step="any"' : ''} ${attrs} value="${esc(value ?? '')}">`;
 }
 
 // Shows the name of the record a reference field's id refers to, as it is typed
 function watchRef(form, f) {
+  if (f.byName) return watchRefByName(form, f);
   const input = form.elements[f.name];
   const out = document.getElementById(`ref-${f.name}`);
   const lookup = async () => {
@@ -733,6 +739,47 @@ function watchRef(form, f) {
   };
   input.addEventListener('change', lookup);
   lookup();
+}
+
+// A reference field that takes a name: suggests matching records as it is typed and keeps the chosen record's id
+function watchRefByName(form, f) {
+  const hidden = form.elements[f.name];
+  const input = document.getElementById(`f-${f.name}`);
+  const list = document.getElementById(`dl-${f.name}`);
+  const out = document.getElementById(`ref-${f.name}`);
+  const def = RESOURCES[f.ref];
+  const found = new Map();
+  const choose = () => {
+    const text = input.value.trim();
+    const id = found.get(text.toLowerCase());
+    hidden.value = id ?? '';
+    const msg = text && id === undefined ? `Choose a ${def.singular.toLowerCase()} from the list` : '';
+    out.textContent = msg;
+    input.setCustomValidity(msg);
+  };
+  let timer;
+  input.addEventListener('input', () => {
+    choose();
+    clearTimeout(timer);
+    const q = input.value.trim();
+    if (q.length < 2) return;
+    timer = setTimeout(async () => {
+      try {
+        const page = await api(`${f.ref}?q=${encodeURIComponent(q)}&size=20`);
+        const rows = page.content || [];
+        rows.forEach(r => found.set(def.label(r).toLowerCase(), r.id));
+        list.innerHTML = rows.map(r => `<option value="${esc(def.label(r))}"></option>`).join('');
+        choose();
+      } catch { /* suggestions are optional */ }
+    }, 200);
+  });
+  input.addEventListener('change', choose);
+  if (hidden.value) {
+    api(`${f.ref}/${encodeURIComponent(hidden.value)}`).then(r => {
+      input.value = def.label(r);
+      found.set(input.value.toLowerCase(), r.id);
+    }).catch(() => { input.value = hidden.value; });
+  }
 }
 
 function readForm(def, form) {
