@@ -325,3 +325,9 @@ declaration (CON, turnout 0.59), the vacancy filled and the parliament updated.
 **Files modified:** go/internal/manager/manager.go, db/extras.sql, voters-api/pom.xml, simulator/api/pom.xml,
 go/README.md, docs/spec/elections.md, docs/AI/session_log.md; aws-eks-voters: local-cluster and target-cluster
 apps/inputs/apps.yaml
+
+## 13 December 2026: Elections GUI sort and constituency search (issue #6)
+
+The elections list can now be sorted by constituency (a read-only constituencyName formula on the Election entity, set for by-elections). The new election form's constituency field takes a name: matching constituencies are offered in a drop down list as the user types, and choosing one sets the id that is submitted. Not compiled or run in this session.
+
+**Files modified:** voters-api/src/main/java/dae/pc/voters/entity/Election.java, voters-api/src/main/resources/static/js/app.js, docs/AI/session_log.md

@@ -237,7 +237,7 @@ const RESOURCES = {
       col('electionDate', 'Polling day', { sort: 'electionDate', date: true }),
       col('type', 'Type', { sort: 'type', render: r => r.type === 'NATIONAL' ? 'General election' : 'By-election' }),
       col('status', 'Status', { sort: 'status', render: r => statusPill(r.status) }),
-      col('constituency', 'Constituency', { link: link('constituencies', 'constituencyId') }),
+      col('constituency', 'Constituency', { sort: 'constituencyName', link: link('constituencies', 'constituencyId') }),
       col('contests', 'Contests', { num: true }),
     ],
     filters: [
@@ -250,7 +250,7 @@ const RESOURCES = {
       field('name', 'Name', { required: true, hint: 'e.g. General election 2029' }),
       field('electionDate', 'Polling day', { type: 'date', required: true, hint: 'After today' }),
       field('type', 'Type', { type: 'select', options: ['NATIONAL', 'BY_ELECTION'], labels: { NATIONAL: 'General election', BY_ELECTION: 'By-election' }, required: true, readonlyOnEdit: true }),
-      field('constituencyId', 'Constituency', { type: 'ref', ref: 'constituencies', readonlyOnEdit: true, hint: 'By-elections only' }),
+      field('constituencyId', 'Constituency', { type: 'ref', ref: 'constituencies', search: true, readonlyOnEdit: true, hint: 'By-elections only, start typing a name' }),
       field('pollsOpen', 'Polls open', { type: 'time', hint: 'Defaults to 07:00' }),
       field('pollsClose', 'Polls close', { type: 'time', hint: 'Defaults to 22:00' }),
     ],
@@ -713,12 +713,19 @@ async function formInput(f, value, editing) {
   }
   if (f.type === 'json') return `<textarea ${attrs} rows="5">${esc(value ? JSON.stringify(value, null, 2) : '')}</textarea>`;
   if (f.type === 'password') return `<input type="password" autocomplete="new-password" ${attrs}>`;
+  if (f.type === 'ref' && f.search) {
+    // The id is in the hidden input, which is what the form submits. The visible input finds it by name, see watchRef
+    return `<input type="hidden" name="${esc(f.name)}" value="${esc(value ?? '')}">
+      <input type="search" id="f-${esc(f.name)}" list="list-${esc(f.name)}" autocomplete="off" ${editing && f.readonlyOnEdit ? 'readonly' : ''}>
+      <datalist id="list-${esc(f.name)}"></datalist>`;
+  }
   const type = { date: 'date', time: 'time', number: 'number', ref: 'number' }[f.type] || 'text';
   return `<input type="${type}" ${type === 'number' ? 'step="any"' : ''} ${attrs} value="${esc(value ?? '')}">`;
 }
 
 // Shows the name of the record a reference field's id refers to, as it is typed
 function watchRef(form, f) {
+  if (f.search) return watchSearchRef(form, f);
   const input = form.elements[f.name];
   const out = document.getElementById(`ref-${f.name}`);
   const lookup = async () => {
@@ -733,6 +740,47 @@ function watchRef(form, f) {
   };
   input.addEventListener('change', lookup);
   lookup();
+}
+
+// A reference field that is found by typing the name of the record: matching names are offered in a drop down list and
+// choosing one sets the hidden id input
+function watchSearchRef(form, f) {
+  const hidden = form.elements[f.name];
+  const input = document.getElementById(`f-${f.name}`);
+  const list = document.getElementById(`list-${f.name}`);
+  const out = document.getElementById(`ref-${f.name}`);
+  const label = RESOURCES[f.ref].label;
+  const noun = RESOURCES[f.ref].singular.toLowerCase();
+  let found = new Map();
+  let latest = 0;
+  const choose = () => {
+    const id = found.get(input.value.trim().toLowerCase());
+    hidden.value = id ?? '';
+    input.setCustomValidity(input.value.trim() && id === undefined ? `Choose a ${noun} from the list` : '');
+    out.innerHTML = id === undefined ? '' : `<a href="${href(f.ref, id)}" target="_blank" rel="noopener">Open ${esc(input.value.trim())}</a>`;
+  };
+  const search = async () => {
+    const text = input.value.trim();
+    const mine = ++latest;
+    if (!text) { found = new Map(); list.innerHTML = ''; choose(); return; }
+    try {
+      const page = await api(`${f.ref}${qs({ q: text, size: 10 })}`);
+      if (mine !== latest) return;
+      found = new Map(page.content.map(r => [label(r).toLowerCase(), idOf(RESOURCES[f.ref], r)]));
+      list.innerHTML = page.content.map(r => `<option value="${esc(label(r))}"></option>`).join('');
+    } catch (e) {
+      if (mine !== latest || e instanceof SignedOut) return;
+    }
+    choose();
+  };
+  input.addEventListener('input', search);
+  if (hidden.value) {
+    api(`${f.ref}/${encodeURIComponent(hidden.value)}`).then(r => {
+      input.value = label(r);
+      found.set(label(r).toLowerCase(), hidden.value);
+      choose();
+    }).catch(() => { out.textContent = `No ${noun} with ID ${hidden.value}`; });
+  }
 }
 
 function readForm(def, form) {
