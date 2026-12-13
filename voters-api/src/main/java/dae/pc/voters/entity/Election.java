@@ -1,6 +1,7 @@
 package dae.pc.voters.entity;
 
 import jakarta.persistence.*;
+import org.hibernate.annotations.Formula;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -49,6 +50,11 @@ public class Election {
     @Column(name = "created", insertable = false, updatable = false)
     private LocalDateTime created;
 
+    /** The constituency of a by-election, null for a general election, only for sorting the list by constituency. */
+    @Formula("(SELECT k.name FROM contests ct JOIN constituencies k ON k.id = ct.constituency_id "
+            + "WHERE ct.election_id = id AND type = 'BY_ELECTION' LIMIT 1)")
+    private String constituencyName;
+
     public Election() {}
 
     public Integer getId() { return id; }
@@ -83,6 +89,8 @@ public class Election {
 
     public String getCreatedBy() { return createdBy; }
     public void setCreatedBy(String createdBy) { this.createdBy = createdBy; }
+
+    public String getConstituencyName() { return constituencyName; }
 
     public LocalDateTime getCreated() { return created; }
     public void setCreated(LocalDateTime created) { this.created = created; }
