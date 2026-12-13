@@ -326,16 +326,4 @@ declaration (CON, turnout 0.59), the vacancy filled and the parliament updated.
 go/README.md, docs/spec/elections.md, docs/AI/session_log.md; aws-eks-voters: local-cluster and target-cluster
 apps/inputs/apps.yaml
 
-## 13 December 2026: Elections GUI, issue 6
 
-**Request:** On the elections list the constituency column should sort, and the election creation form's constituency
-field should accept a name, with a drop-down of matching constituencies as the user types, instead of an id.
-
-**Response:** Added a sortable `constituencyName` formula to the `Election` entity (a by-election's constituency, empty
-for a general election) and made the elections list's Constituency column sort on it. Added a `byName` option to
-reference fields in the web UI: a text input with a datalist filled from `constituencies?q=`, which keeps the chosen
-constituency's id in a hidden input and rejects text that isn't one of the suggestions. The elections form uses it.
-Not run: the build and the UI weren't tested in this session, the tools to run them were not permitted.
-
-**Files modified:** voters-api/src/main/java/dae/pc/voters/entity/Election.java,
-voters-api/src/main/resources/static/js/app.js, docs/AI/session_log.md

@@ -50,12 +50,14 @@ public class Election {
     @Column(name = "created", insertable = false, updatable = false)
     private LocalDateTime created;
 
-    /** The constituency of a by-election, null for a general election, only for sorting the list by constituency. */
-    @Formula("(SELECT k.name FROM contests ct JOIN constituencies k ON k.id = ct.constituency_id "
-            + "WHERE ct.election_id = id AND type = 'BY_ELECTION' LIMIT 1)")
+    // Read-only, a by-election's constituency name, so lists can be sorted by it. Null for a general election
+    @Formula("(SELECT min(c.name) FROM contests ct JOIN constituencies c ON c.id = ct.constituency_id"
+            + " WHERE ct.election_id = id AND type = 'BY_ELECTION')")
     private String constituencyName;
 
     public Election() {}
+
+    public String getConstituencyName() { return constituencyName; }
 
     public Integer getId() { return id; }
     public void setId(Integer id) { this.id = id; }
