@@ -210,7 +210,7 @@ The images are on Docker Hub, `docker.io/paulcarltondae/voters-api`, `voters-ele
     --images voters-api,voters-election-manager,voters-sim-engine,voters-sim-api
 ```
 
-The `CI` and `CD` workflows, `.github/workflows`, do this: `CI` runs the Java, Go, UI and script checks for the files a change touches, and `CD` builds and pushes the affected images, tagged with the version in `voters-api/pom.xml`. A pull request that changes an image must set a new version in `voters-api/pom.xml` and `simulator/api/pom.xml`: each push to its branch pushes that tag, merging it to `main` pushes the release. `CD` needs the `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` repository secrets and doesn't build `voters-loader`, which needs the data folder.
+The `CI` and `CD` workflows, `.github/workflows`, do this: `CI` runs the Java, Go, UI and script checks for the files a change touches, and `CD` builds and pushes the affected images, tagged with the version in `voters-api/pom.xml`. A pull request that changes an image must set a new version in `voters-api/pom.xml` and `simulator/api/pom.xml`: each push to its branch pushes that tag, merging it to `main` pushes the release. `CD` runs its image jobs on the `cd-pc-dae-voters-voters` runner scale set, whose environment has the Docker Hub write credentials (`DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`), and doesn't build `voters-loader`, which needs the data folder.
 
 A database loaded before a release that adds tables needs them added: run `bin/upgrade-db.sh` in the `voters-debug` pod, or on the manager VM. It only adds what's missing, so it can be run again. The `deploy/api` folder has the API's manifests, `deploy/election-manager` and `deploy/sim` the election manager's and simulator's, used by `deploy/eks` and `deploy/kind`.
 
