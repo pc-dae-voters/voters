@@ -1,6 +1,7 @@
-# Loads the data subset in the voters-loader image, see db/loader.Dockerfile, generating the app's votersPeople people. The
-# data is only loaded if the voters table is empty, see bin/kind-load-data.sh. Flux recreates the Job when it changes,
-# e.g. its image tag, it is kept when it completes so it isn't run again on every reconciliation
+# Loads a subset of the data folder mounted from the Mac, the voters-data claim, see voters-data.yaml, generating the
+# app's votersPeople people. The data is only loaded if the voters table is empty, see bin/kind-load-data.sh, the
+# subset is made in an emptyDir, see bin/make-data-subset.sh. Flux recreates the Job when it changes, e.g. its image
+# tag, it is kept when it completes so it isn't run again on every reconciliation
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -36,6 +37,28 @@ spec:
                   name: ${appName}-config
                   key: votersPeople
                   optional: true
+            - name: ADDRESS_FILES
+              valueFrom:
+                configMapKeyRef:
+                  name: ${appName}-config
+                  key: votersAddressFiles
+                  optional: true
+            - name: NAMES_SAMPLE
+              valueFrom:
+                configMapKeyRef:
+                  name: ${appName}-config
+                  key: votersNamesSample
+                  optional: true
+            - name: FULL_DATA
+              valueFrom:
+                configMapKeyRef:
+                  name: ${appName}-config
+                  key: votersFullData
+                  optional: true
+            - name: DATA_DIR
+              value: /data
+            - name: SUBSET_DIR
+              value: /subset
             - name: PGHOST
               value: voters-db
             - name: PGPORT
@@ -64,7 +87,20 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+            - name: data
+              mountPath: /data
+              readOnly: true
+            - name: subset
+              mountPath: /subset
       volumes:
         - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi
+        - name: data
+          persistentVolumeClaim:
+            claimName: voters-data
+            readOnly: true
+        # The subset is a few MB
+        - name: subset
           emptyDir:
             sizeLimit: 256Mi

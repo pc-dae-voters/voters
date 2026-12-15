@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 
 # Works out what a change affects, for the CI and CD workflows in .github/workflows. Prints name=value lines, for
-# $GITHUB_OUTPUT: java, go, ui, db (true or false, which tests to run), version_changed (true if voters-api's version
-# in voters-api/pom.xml, every image's tag, differs from the base's) and images (a comma separated list of the images
-# to build, e.g. voters-api,voters-sim-api, empty if none).
+# $GITHUB_OUTPUT: java, go, ui, db, deploy, workflows (true or false, which checks to run), version_changed (true if
+# voters-api's version in voters-api/pom.xml, every image's tag, differs from the base's) and images (a comma
+# separated list of the images to build, e.g. voters-api,voters-sim-api, empty if none).
 # Usage: bin/ci-changes.sh <base commit> [<head commit>]
-# Version: 1.0
+# Version: 1.1
 
 set -euo pipefail
 
@@ -34,7 +34,9 @@ function changed() {
 java="$(changed '^(pom\.xml|mvnw|\.mvn/|voters-api/|simulator/api/)')"
 go="$(changed '^go/')"
 ui="$(changed '^(simulator/ui/|voters-api/src/main/resources/static/)')"
-db="$(changed '^(db/|bin/|voters-cli/)')"
+db="$(changed '^(db/|bin/|voters-cli/|tests/bin/)')"
+deploy="$(changed '^deploy/')"
+workflows="$(changed '^\.github/(workflows/|actionlint\.yaml)')"
 
 # A new version rebuilds every image, as the tag is the version
 version_changed=true
@@ -49,10 +51,11 @@ fi
 # What the images' Dockerfiles copy
 images=()
 if [[ "${version_changed}" == "true" ]]; then
-    images=(voters-api voters-db voters-election-manager voters-sim-engine voters-sim-api)
+    images=(voters-api voters-db voters-loader voters-election-manager voters-sim-engine voters-sim-api)
 else
     if [[ "$(changed '^(pom\.xml|voters-api/|simulator/api/pom\.xml)')" == "true" ]]; then images+=(voters-api); fi
     if [[ "$(changed '^(db/.*\.sql|db/Dockerfile|db/docker-init\.sh|bin/create-tables\.sh)')" == "true" ]]; then images+=(voters-db); fi
+    if [[ "$(changed '^(db/.*\.(py|sql|txt)|db/loader\.Dockerfile|bin/(load-data|kind-load-data|make-data-subset|upgrade-db|load-elections)\.sh)$')" == "true" ]]; then images+=(voters-loader); fi
     if [[ "${go}" == "true" ]]; then images+=(voters-election-manager voters-sim-engine); fi
     if [[ "$(changed '^(pom\.xml|simulator/|voters-api/pom\.xml|voters-api/src/main/resources/static/)')" == "true" ]]; then images+=(voters-sim-api); fi
 fi
@@ -66,5 +69,7 @@ echo "java=${java}"
 echo "go=${go}"
 echo "ui=${ui}"
 echo "db=${db}"
+echo "deploy=${deploy}"
+echo "workflows=${workflows}"
 echo "version_changed=${version_changed}"
 echo "images=${list}"
