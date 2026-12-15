@@ -102,10 +102,11 @@ jobs:
           shellcheck --version
           shellcheck bin/make-data-subset.sh bin/kind-load-data.sh bin/build-images.sh bin/ci-changes.sh \
             bin/check-deploy.sh tests/bin/*.sh
-      - name: Test the data subset and the voters-loader Job's command
+      - name: Test the data subset, the voters-loader Job's command and the loaders' order
         run: |
           tests/bin/make-data-subset-test.sh
           tests/bin/kind-load-data-test.sh
+          tests/bin/load-data-test.sh
 
   deploy:
     needs: changes
@@ -146,7 +147,8 @@ jobs:
         with:
           go-version: stable
           cache: false
+      # GOBIN says where go install puts it, the runner image sets it, so not always $(go env GOPATH)/bin
       - name: Lint the workflows with actionlint
         run: |
-          go install "github.com/rhysd/actionlint/cmd/actionlint@v${ACTIONLINT_VERSION}"
-          "$(go env GOPATH)/bin/actionlint"
+          GOBIN="${RUNNER_TEMP}/bin" go install "github.com/rhysd/actionlint/cmd/actionlint@v${ACTIONLINT_VERSION}"
+          "${RUNNER_TEMP}/bin/actionlint"

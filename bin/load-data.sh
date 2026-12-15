@@ -90,6 +90,8 @@ run_python_loader "load-voters.py" --num-people "$NUM_PEOPLE" --random-seed "$RA
 # The known test people, always loaded, before the citizens' users so theirs keep their usernames, and before the
 # elections' candidates are chosen, as the simulator and loaders leave them alone
 run_python_loader "load-test-people.py" --people-file "${DATA_DIR}/test-people.json"
+# The users of the citizens so far, so they can sign in while the slower steps below run, the last step adds the rest
+run_python_loader "load-users.py"
 # At least 100 voters in every constituency, 1000 for a million or more citizens, then the 2024 general election
 run_python_loader "top-up-constituencies.py" --random-seed "$RANDOM_SEED"
 run_python_loader "load-election-results.py" --results-csv "$RESULTS_CSV" --constituencies-csv "$CONSTITUENCIES_CSV" \

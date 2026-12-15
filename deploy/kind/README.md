@@ -95,6 +95,22 @@ Add `voters.kubernetes.local.internal` to `/etc/hosts`, see the cluster reposito
 
 Sign in as `admin` with the `voters-db` secret's `ADMIN_PASSWORD`, if it has one, otherwise with the random password the API logs when it first starts, `kubectl logs -n voters deploy/voters-api | grep 'administrator user'`, or as `paul.carlton`, a test administrator, or a citizen, with their citizen id, both with the password `password-<citizen id>`, see [docs/spec/access-control.md](../../docs/spec/access-control.md#test-people). The loader prints the test people's citizen ids, `kubectl logs -n voters job/voters-loader`.
 
+The API is up before the data is loaded. On a new database the `voters-loader` Job adds the test people's users after a few minutes and the citizens' users in its last step, about 20 minutes after it starts with the default settings, so until then only `admin` can sign in and the others get "The username or password is wrong". Wait for the Job to complete:
+
+```bash
+kubectl wait --for=condition=complete job/voters-loader -n voters --timeout=60m
+```
+
+The API log says where the administrator's password comes from, `kubectl logs -n voters deploy/voters-api | grep 'administrator user'`: if it's the `VOTERS_ADMIN_PASSWORD` environment variable, the password is that variable's value, the `voters-db` secret's `ADMIN_PASSWORD`, set from `VOTERS_ADMIN_PASSWORD` in the shell that ran the cluster repository's `deploy-apps.sh`, not the text `VOTERS_ADMIN_PASSWORD`. To check a user's password without the web UI:
+
+```bash
+curl -s --cacert <cluster repository>/resources/CA.cer -H 'Content-Type: application/json' \
+  -d '{"username": "paul.carlton", "password": "password-<citizen id>"}' \
+  https://voters.kubernetes.local.internal/api/auth/login -o /dev/null -w '%{http_code}\n'
+```
+
+200 means the user and password are right, 401 that the user doesn't exist yet or the password is wrong.
+
 A database initialised before access control was added doesn't have its tables. Add them, the test people and the citizens' users, without reloading the data, using `bin/load-users.sh` through a port forward, with the `voters-db` secret's password:
 
 ```bash

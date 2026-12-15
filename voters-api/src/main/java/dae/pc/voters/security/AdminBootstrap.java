@@ -113,8 +113,8 @@ public class AdminBootstrap implements ApplicationRunner {
             if (!password.isBlank() && !passwordEncoder.matches(password, existing.getPassword())) {
                 existing.setPassword(passwordEncoder.encode(password));
                 existing.setTokenVersion(existing.getTokenVersion() + 1);
-                log.info("Set the administrator user {}'s password to VOTERS_ADMIN_PASSWORD, signing it out everywhere",
-                        username);
+                log.info("Set the administrator user {}'s password to the value of VOTERS_ADMIN_PASSWORD, signing it out "
+                        + "everywhere", username);
             }
             return;
         }
@@ -127,7 +127,9 @@ public class AdminBootstrap implements ApplicationRunner {
             log.warn("Added the administrator user {} with the password {} , set VOTERS_ADMIN_PASSWORD to choose it, "
                     + "or change it with POST /api/auth/password", username, adminPassword);
         } else {
-            log.info("Added the administrator user {} with the password VOTERS_ADMIN_PASSWORD", username);
+            // Not the password itself, which is a secret, but where it comes from
+            log.info("Added the administrator user {}, its password is the value of the VOTERS_ADMIN_PASSWORD "
+                    + "environment variable, the voters-db secret's ADMIN_PASSWORD on a cluster", username);
         }
         User admin = new User();
         admin.setUsername(username);
