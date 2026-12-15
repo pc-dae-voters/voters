@@ -1,0 +1,6 @@
+# actionlint's configuration, for CI's workflows job: the self-hosted runner labels the workflows use, the
+# repository's runner scale sets
+self-hosted-runner:
+  labels:
+    - pc-dae-voters-voters-runners
+    - cd-pc-dae-voters-voters

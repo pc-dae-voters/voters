@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 
 # Works out what a change affects, for the CI and CD workflows in .github/workflows. Prints name=value lines, for
-# $GITHUB_OUTPUT: java, go, ui, db (true or false, which tests to run), version_changed (true if voters-api's version
+# $GITHUB_OUTPUT: java, go, ui, db, workflows (true or false, which tests to run), version_changed (true if voters-api's version
 # in voters-api/pom.xml, every image's tag, differs from the base's) and images (a comma separated list of the images
 # to build, e.g. voters-api,voters-sim-api, empty if none).
 # Usage: bin/ci-changes.sh <base commit> [<head commit>]
-# Version: 1.0
+# Version: 1.1
 
 set -euo pipefail
 
@@ -35,6 +35,7 @@ java="$(changed '^(pom\.xml|mvnw|\.mvn/|voters-api/|simulator/api/)')"
 go="$(changed '^go/')"
 ui="$(changed '^(simulator/ui/|voters-api/src/main/resources/static/)')"
 db="$(changed '^(db/|bin/|voters-cli/)')"
+workflows="$(changed '^\.github/workflows/')"
 
 # A new version rebuilds every image, as the tag is the version
 version_changed=true
@@ -66,5 +67,6 @@ echo "java=${java}"
 echo "go=${go}"
 echo "ui=${ui}"
 echo "db=${db}"
+echo "workflows=${workflows}"
 echo "version_changed=${version_changed}"
 echo "images=${list}"

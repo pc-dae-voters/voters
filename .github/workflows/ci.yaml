@@ -18,6 +18,7 @@ jobs:
       go: ${{ steps.changes.outputs.go }}
       ui: ${{ steps.changes.outputs.ui }}
       db: ${{ steps.changes.outputs.db }}
+      workflows: ${{ steps.changes.outputs.workflows }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -84,3 +85,18 @@ jobs:
         run: |
           for script in bin/*.sh db/*.sh; do bash -n "${script}"; done
           python -m compileall -q db voters-cli
+
+  workflows:
+    needs: changes
+    if: needs.changes.outputs.workflows == 'true'
+    runs-on: pc-dae-voters-voters-runners
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+      - name: Lint the workflows with actionlint
+        run: |
+          GOBIN="${RUNNER_TEMP}/bin" go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
+          "${RUNNER_TEMP}/bin/actionlint" -config-file .github/actionlint.yaml
