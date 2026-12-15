@@ -5,7 +5,7 @@
 #   - A push to main, the merge, pushes the release, <version>.
 # - A manual run, workflow_dispatch: builds the image chosen, tagged with the tag given, or by default
 #   <version>-<branch>-<yymmdd-hhmmss>. It doesn't run CI.
-# voters-loader isn't built here, it needs the data folder, build it with bin/build-images.sh.
+# voters-loader has no data, the kind cluster's voters-loader Job mounts it, see deploy/kind/README.md.
 # Only the images job runs on the cluster's CD runner scale set, cd-pc-dae-voters-voters, whose environment has
 # DOCKERHUB_USERNAME and DOCKERHUB_TOKEN (a write token from Vault, see aws-eks-voters). The other jobs, including
 # CI's, which run the change's own code, run on pc-dae-voters-voters-runners, which has no push token.
@@ -25,7 +25,7 @@ on:
         description: The image to build
         required: true
         type: choice
-        options: [voters-api, voters-db, voters-election-manager, voters-sim-engine, voters-sim-api]
+        options: [voters-api, voters-db, voters-loader, voters-election-manager, voters-sim-engine, voters-sim-api]
       tag:
         description: The image tag, default <version>-<branch>-<yymmdd-hhmmss>
         required: false
@@ -89,7 +89,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: [voters-api, voters-db, voters-election-manager, voters-sim-engine, voters-sim-api]
+        image: [voters-api, voters-db, voters-loader, voters-election-manager, voters-sim-engine, voters-sim-api]
     steps:
       - name: Is this image affected?
         id: affected

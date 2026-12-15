@@ -1,0 +1,39 @@
+# The data folder on the Mac, the folder bin/setup-aws.sh uploads to the manager VM, for the voters-loader Job, read
+# only. A kind extra mounts it on every kind node at votersDataPath, default /var/local-host-data, see README.md, so
+# the Job's pod can run on any node. The PersistentVolume's claimRef reserves it for the voters-data claim
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: ${nameSpace}-voters-data
+  labels:
+    app: voters-loader
+spec:
+  capacity:
+    # Not enforced for a hostPath volume, the claim's request must not be bigger
+    storage: 1Gi
+  accessModes:
+    - ReadOnlyMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  claimRef:
+    namespace: ${nameSpace}
+    name: voters-data
+  hostPath:
+    path: ${votersDataPath:=/var/local-host-data}
+    type: Directory
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: voters-data
+  namespace: ${nameSpace}
+  labels:
+    app: voters-loader
+spec:
+  accessModes:
+    - ReadOnlyMany
+  storageClassName: ""
+  volumeName: ${nameSpace}-voters-data
+  resources:
+    requests:
+      storage: 1Gi

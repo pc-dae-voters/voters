@@ -9,14 +9,16 @@ The manifests in this folder deploy the voters database, API and web UI, the ele
 | --- | --- | --- |
 | `voters-db` StatefulSet and Service | `voters-db`, `db/Dockerfile` | PostgreSQL 16, the tables are created from `db/*.sql` when its data volume is first initialised |
 | `voters-api` Deployment, Service and Ingress | `voters-api`, `voters-api/Dockerfile` | The API and web UI at `https://voters.<dnsSuffix>`, e.g. `https://voters.kubernetes.local.internal`, from `deploy/api`, which the EKS cluster's `deploy/eks` uses too |
-| `voters-loader` Job | `voters-loader`, `db/loader.Dockerfile` | Runs `bin/load-data.sh` with the data subset in the image, if the `voters` table is empty, see `bin/kind-load-data.sh`. If the data is already loaded it brings the schema up to date and loads the elections, `bin/load-elections.sh` |
+| `voters-loader` Job, `voters-data` PersistentVolumeClaim and `<namespace>-voters-data` PersistentVolume | `voters-loader`, `db/loader.Dockerfile` | If the `voters` table is empty, makes a subset of the data folder mounted from your machine, `bin/make-data-subset.sh`, and runs `bin/load-data.sh` with it, see `bin/kind-load-data.sh` and [The data](#the-data). If the data is already loaded it brings the schema up to date and loads the elections, `bin/load-elections.sh` |
 | `election-manager` StatefulSet | `voters-election-manager`, `go/Dockerfile` | Opens, closes and declares elections, and calls by-elections, from `deploy/election-manager`, see [go/README.md](../../go/README.md) |
 | `sim-manager` Deployment and `sim-worker` StatefulSet | `voters-sim-engine`, `go/Dockerfile` | The simulation, from `deploy/sim`. The manager scales the workers to the simulator's worker count, default 2 |
 | `sim-api` Deployment and Service | `voters-sim-api`, `simulator/Dockerfile` | The simulator UI and API at `https://voters.<dnsSuffix>/simulator/`, from `deploy/sim`, see [simulator/README.md](../../simulator/README.md) |
 
 ## Images
 
-The images are not published, build them and push them to the kind cluster's local registry, `localhost:5001`, before deploying the app, and after changing the code:
+CD pushes the images to Docker Hub, `docker.io/paulcarltondae`, see the repository's [README](../../README.md): merging to `main` pushes the release, tagged with the `voters-api` version in `voters-api/pom.xml`. To use them, set the app's `votersRegistry` to `docker.io/paulcarltondae` and `votersImageTag` to the release.
+
+Or build them and push them to the kind cluster's local registry, `localhost:5001`, the default `votersRegistry`, e.g. to try a change before pushing it:
 
 ```bash
 ./bin/build-images.sh
@@ -26,22 +28,45 @@ The image tag is the `voters-api` version in `voters-api/pom.xml`. `--restart` d
 
 A new tag recreates the `voters-loader` Job, which brings a loaded database's schema up to date. A StatefulSet's pod stuck pulling an image that wasn't pushed yet isn't replaced when the tag changes: delete it, e.g. `kubectl delete pod -n voters election-manager-0`.
 
-The loaders insert a row at a time, so the full data takes hours to load. The `voters-loader` image has a subset of the data in `../data`, the folder `bin/setup-aws.sh` uploads to the manager VM, use `--data-folder` to use another folder:
+## The data
 
-| Data | Subset | Option |
+The `voters-loader` image has no data. The Job reads the data folder on your machine, the folder `bin/setup-aws.sh` uploads to the manager VM, e.g. `../data`, where it is, read only:
+
+1. A kind extra mounts the folder on every kind node at `/var/local-host-data`, when `kind-cluster.sh` creates the cluster, see the cluster repository's README. Docker Desktop shares `/Users` by default, so a folder in your home folder needs no other setup. The cluster has to be recreated to add the mount, the database's volume is kept, it is in `${KIND_DATA_DIR}/storage`.
+2. The `<namespace>-voters-data` PersistentVolume is that node folder, a `hostPath` volume, `ReadOnlyMany`, reserved for the `voters-data` claim, see `voters-data.yaml`. The node folder is the app's `votersDataPath`, default `/var/local-host-data`.
+3. The Job mounts the claim at `/data`, read only.
+
+If the folder isn't mounted on the nodes, the Job's pod doesn't start, it stays in `ContainerCreating` with a `hostPath type check failed` event, `kubectl describe pod -n voters -l app=voters-loader`. If the folder is mounted but isn't the data folder, the Job fails, saying so in its log.
+
+The loaders insert a row at a time, and the reference data loaders, the constituency postcodes, names and addresses, load all of the files they're given, whatever `votersPeople` is, so the full data takes hours to load. When the database is empty, `bin/kind-load-data.sh` makes a subset of the data in an `emptyDir`, `/subset`, using `bin/make-data-subset.sh`, and loads that, in a few minutes:
+
+| Data | Subset | Setting |
 | --- | --- | --- |
 | `parl_constituencies_2025.csv` | All the constituencies | |
-| `addresses/addresses-<n>.csv` | The first 5 files, about 5,000 addresses | `--address-files` |
-| `postcodes_with_con.csv` | The postcodes of the subset's addresses, about 4,800, in about 56 constituencies | |
-| `names/data/*.csv` | One in 200 of the names in `GB.csv`, about 57,000, none from the other countries | `--names-sample` |
+| `addresses/addresses-<n>.csv` | The first 5 files, about 5,000 addresses | `votersAddressFiles` |
+| `postcodes_with_con.csv` | The postcodes of the subset's addresses and the test people, plus 20 in every constituency | |
+| `names/data/*.csv` | One in 200 of the names in `GB.csv`, about 57,000, none from the other countries | `votersNamesSample` |
+
+`votersFullData: "true"` loads all of it instead. A loaded database's Job reads the data folder too, `bin/load-elections.sh` loads the test people and the 2024 general election from it.
+
+`bin/make-data-subset.sh` runs anywhere, e.g. to load a Docker Compose database with a subset:
+
+```bash
+./bin/make-data-subset.sh --data-folder ../data --output /tmp/subset
+DATA_DIR=/tmp/subset NUM_PEOPLE=1000 ./bin/load-data.sh
+```
 
 ## Settings
 
-The app's `config` in `apps.yaml` sets:
+The app's `config` in `apps.yaml` sets these, quote numbers and `true`, e.g. `votersAddressFiles: "10"`, as the loader's are read from the app's ConfigMap:
 
 | Setting | Description | Default |
 | --- | --- | --- |
 | `votersPeople` | The number of people the loader generates, about three quarters are voters | `1000` |
+| `votersAddressFiles` | The number of address files in the data subset | `5` |
+| `votersNamesSample` | One in this many of the GB names are in the data subset | `200` |
+| `votersFullData` | `"true"` loads all of the data, not a subset, which takes hours | `false` |
+| `votersDataPath` | The data folder on the kind nodes, where the kind extra mounts it | `/var/local-host-data` |
 | `votersImageTag` | The images' tag | `0.0.1` |
 | `votersRegistry` | The images' registry | `localhost:5001` |
 | `votersDbStorage` | The database volume's size | `2Gi` |
