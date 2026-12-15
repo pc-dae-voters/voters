@@ -9,6 +9,10 @@
 # Only the images job runs on the cluster's CD runner scale set, cd-pc-dae-voters-voters, whose environment has
 # DOCKERHUB_USERNAME and DOCKERHUB_TOKEN (a write token from Vault, see aws-eks-voters). The other jobs, including
 # CI's, which run the change's own code, run on pc-dae-voters-voters-runners, which has no push token.
+# The CD runners have no Docker daemon: the images job builds with their BuildKit sidecar, BUILDKIT_HOST, through
+# buildx's remote driver, and must build multi-platform images, which bin/build-images.sh pushes with buildx; its
+# single platform docker build and docker push need a daemon. docker login needs none, buildx pushes with its
+# ~/.docker/config.json.
 name: CD
 
 on:
@@ -96,10 +100,18 @@ jobs:
           if [[ ",${IMAGES}," == *",${IMAGE},"* ]]; then echo "build=true" >> "${GITHUB_OUTPUT}"; else echo "build=false" >> "${GITHUB_OUTPUT}"; fi
       - uses: actions/checkout@v4
         if: steps.affected.outputs.build == 'true'
-      - uses: docker/setup-qemu-action@v3
+      # The CD runners have no Docker daemon, they build with a rootless BuildKit sidecar, BUILDKIT_HOST in the
+      # runner process's environment (not the workflow's env, so not ${{ env.BUILDKIT_HOST }}), see
+      # pc-dae-gitops/mac-k8s's images/arc-runner. No QEMU setup, it runs a privileged container, the nodes' kernel
+      # already has the binfmt handlers
+      - name: Use the runner's BuildKit
         if: steps.affected.outputs.build == 'true'
-      - uses: docker/setup-buildx-action@v3
-        if: steps.affected.outputs.build == 'true'
+        run: |
+          if [[ -z "${BUILDKIT_HOST:-}" ]]; then
+            echo "::error::BUILDKIT_HOST isn't set in the runner's environment, the runner has no BuildKit sidecar"
+            exit 1
+          fi
+          docker buildx create --name buildkit --driver remote "${BUILDKIT_HOST}" --use
       - name: Log in to Docker Hub with the runner's credentials
         if: steps.affected.outputs.build == 'true'
         run: |
