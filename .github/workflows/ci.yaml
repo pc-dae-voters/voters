@@ -18,6 +18,8 @@ jobs:
       go: ${{ steps.changes.outputs.go }}
       ui: ${{ steps.changes.outputs.ui }}
       db: ${{ steps.changes.outputs.db }}
+      deploy: ${{ steps.changes.outputs.deploy }}
+      workflows: ${{ steps.changes.outputs.workflows }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -82,5 +84,52 @@ jobs:
           python-version: '3.12'
       - name: Check the scripts and loaders compile
         run: |
-          for script in bin/*.sh db/*.sh; do bash -n "${script}"; done
+          for script in bin/*.sh db/*.sh tests/bin/*.sh; do bash -n "${script}"; done
           python -m compileall -q db voters-cli
+      - name: Shellcheck the loader's and CI's scripts
+        run: |
+          if ! command -v shellcheck >/dev/null; then sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck; fi
+          shellcheck bin/make-data-subset.sh bin/kind-load-data.sh bin/build-images.sh bin/ci-changes.sh \
+            bin/check-deploy.sh tests/bin/*.sh
+      - name: Test the data subset and the voters-loader Job's command
+        run: |
+          tests/bin/make-data-subset-test.sh
+          tests/bin/kind-load-data-test.sh
+
+  deploy:
+    needs: changes
+    if: needs.changes.outputs.deploy == 'true'
+    runs-on: pc-dae-voters-voters-runners
+    env:
+      KUBECONFORM_VERSION: v0.7.0
+    steps:
+      - uses: actions/checkout@v4
+      # The runner image has kubectl and flux, kubeconform comes from its project's release
+      - name: Install kubeconform
+        run: |
+          case "$(uname -m)" in x86_64) arch=amd64 ;; aarch64|arm64) arch=arm64 ;; *) echo "Unknown architecture $(uname -m)"; exit 1 ;; esac
+          mkdir -p "${HOME}/.local/bin"
+          curl -sSfL "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-${arch}.tar.gz" \
+            | tar -xz -C "${HOME}/.local/bin" kubeconform
+          echo "${HOME}/.local/bin" >> "${GITHUB_PATH}"
+          kubectl version --client
+          flux version --client
+      - name: Build, substitute and validate the kind and EKS manifests
+        run: bin/check-deploy.sh
+
+  workflows:
+    needs: changes
+    if: needs.changes.outputs.workflows == 'true'
+    runs-on: pc-dae-voters-voters-runners
+    env:
+      ACTIONLINT_VERSION: 1.7.7
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+      - name: Lint the workflows with actionlint
+        run: |
+          go install "github.com/rhysd/actionlint/cmd/actionlint@v${ACTIONLINT_VERSION}"
+          "$(go env GOPATH)/bin/actionlint"
