@@ -1,0 +1,86 @@
+# CI: runs the tests for what a change touches, see bin/ci-changes.sh. The CD workflow, cd.yaml, calls it on a push
+# to main or a pull request, and builds the images only if it passes.
+# Its jobs run on the repository's runner scale set, pc-dae-voters-voters-runners, which has no registry credentials:
+# they run the change's own code.
+name: CI
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    runs-on: pc-dae-voters-voters-runners
+    outputs:
+      java: ${{ steps.changes.outputs.java }}
+      go: ${{ steps.changes.outputs.go }}
+      ui: ${{ steps.changes.outputs.ui }}
+      db: ${{ steps.changes.outputs.db }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: changes
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: bin/ci-changes.sh "${BASE}" "${GITHUB_SHA}" >> "${GITHUB_OUTPUT}"
+
+  java:
+    needs: changes
+    if: needs.changes.outputs.java == 'true'
+    runs-on: pc-dae-voters-voters-runners
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: mvn -B verify
+
+  go:
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: pc-dae-voters-voters-runners
+    defaults:
+      run:
+        working-directory: go
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+      - run: go build ./... && go vet ./... && go test ./...
+
+  ui:
+    needs: changes
+    if: needs.changes.outputs.ui == 'true'
+    runs-on: pc-dae-voters-voters-runners
+    defaults:
+      run:
+        working-directory: simulator/ui
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: simulator/ui/package-lock.json
+      - run: npm ci && npm run build
+
+  db:
+    needs: changes
+    if: needs.changes.outputs.db == 'true'
+    runs-on: pc-dae-voters-voters-runners
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check the scripts and loaders compile
+        run: |
+          for script in bin/*.sh db/*.sh; do bash -n "${script}"; done
+          python -m compileall -q db voters-cli

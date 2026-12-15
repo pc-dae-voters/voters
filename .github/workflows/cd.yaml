@@ -1,0 +1,118 @@
+# CD: builds and pushes the images the change affects to Docker Hub, for amd64 and arm64, see bin/build-images.sh.
+# - A push to main or a pull request: runs CI, ci.yaml, first, and builds the images only if it passes.
+#   - A pull request pushes <version>-<branch>-<yymmdd-hhmmss>, e.g. 1.2.3-claude-issue-10-261214-171500, each push to
+#     its branch a new tag, see bin/ci-image-tag.sh. <version> is voters-api's in voters-api/pom.xml.
+#   - A push to main, the merge, pushes the release, <version>.
+# - A manual run, workflow_dispatch: builds the image chosen, tagged with the tag given, or by default
+#   <version>-<branch>-<yymmdd-hhmmss>. It doesn't run CI.
+# voters-loader isn't built here, it needs the data folder, build it with bin/build-images.sh.
+# Only the images job runs on the cluster's CD runner scale set, cd-pc-dae-voters-voters, whose environment has
+# DOCKERHUB_USERNAME and DOCKERHUB_TOKEN (a write token from Vault, see aws-eks-voters). The other jobs, including
+# CI's, which run the change's own code, run on pc-dae-voters-voters-runners, which has no push token.
+name: CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      image:
+        description: The image to build
+        required: true
+        type: choice
+        options: [voters-api, voters-db, voters-election-manager, voters-sim-engine, voters-sim-api]
+      tag:
+        description: The image tag, default <version>-<branch>-<yymmdd-hhmmss>
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cd-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  REGISTRY: docker.io/paulcarltondae
+
+jobs:
+  ci:
+    # Not a manual run, or a fork's pull request, which mustn't run on the cluster's runners
+    if: github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
+    uses: ./.github/workflows/ci.yaml
+
+  changes:
+    # Not a fork's pull request
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: pc-dae-voters-voters-runners
+    outputs:
+      images: ${{ steps.images.outputs.images }}
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: changes
+        if: github.event_name != 'workflow_dispatch'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: bin/ci-changes.sh "${BASE}" "${GITHUB_SHA}" >> "${GITHUB_OUTPUT}"
+      - id: images
+        env:
+          EVENT: ${{ github.event_name }}
+          CHOSEN: ${{ inputs.image }}
+          CHANGED: ${{ steps.changes.outputs.images }}
+        run: |
+          if [[ "${EVENT}" == "workflow_dispatch" ]]; then images="${CHOSEN}"; else images="${CHANGED}"; fi
+          echo "images=${images}" >> "${GITHUB_OUTPUT}"
+      - id: tag
+        env:
+          EVENT: ${{ github.event_name }}
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+          TAG: ${{ inputs.tag }}
+        run: bin/ci-image-tag.sh "${EVENT}" "${BRANCH}" "${TAG}" >> "${GITHUB_OUTPUT}"
+
+  images:
+    needs: [ci, changes]
+    # Only if CI passed, or for a manual run, which skips it
+    if: >-
+      !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.images != '' &&
+      (needs.ci.result == 'success' || github.event_name == 'workflow_dispatch')
+    runs-on: cd-pc-dae-voters-voters
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [voters-api, voters-db, voters-election-manager, voters-sim-engine, voters-sim-api]
+    steps:
+      - name: Is this image affected?
+        id: affected
+        env:
+          IMAGES: ${{ needs.changes.outputs.images }}
+          IMAGE: ${{ matrix.image }}
+        run: |
+          if [[ ",${IMAGES}," == *",${IMAGE},"* ]]; then echo "build=true" >> "${GITHUB_OUTPUT}"; else echo "build=false" >> "${GITHUB_OUTPUT}"; fi
+      - uses: actions/checkout@v4
+        if: steps.affected.outputs.build == 'true'
+      - uses: docker/setup-qemu-action@v3
+        if: steps.affected.outputs.build == 'true'
+      - uses: docker/setup-buildx-action@v3
+        if: steps.affected.outputs.build == 'true'
+      - name: Log in to Docker Hub with the runner's credentials
+        if: steps.affected.outputs.build == 'true'
+        run: |
+          if [[ -z "${DOCKERHUB_USERNAME:-}" || -z "${DOCKERHUB_TOKEN:-}" ]]; then
+            echo "::error::DOCKERHUB_USERNAME and DOCKERHUB_TOKEN aren't set in the runner's environment"
+            exit 1
+          fi
+          docker login --username "${DOCKERHUB_USERNAME}" --password-stdin <<< "${DOCKERHUB_TOKEN}"
+      - name: Build and push ${{ matrix.image }}:${{ needs.changes.outputs.tag }}
+        if: steps.affected.outputs.build == 'true'
+        env:
+          IMAGE: ${{ matrix.image }}
+          TAG: ${{ needs.changes.outputs.tag }}
+        run: >-
+          bin/build-images.sh --registry "${REGISTRY}" --platform linux/amd64,linux/arm64
+          --tag "${TAG}" --images "${IMAGE}"

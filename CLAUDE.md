@@ -63,6 +63,7 @@ kubectl get terraform -n flux-system   # infra status, kubectl must use the EKS 
 
 ## Conventions
 
-- **Log every session**: for each user request handled in this repo, append a new entry to `docs/AI/session_log.md` (request, response summary, files modified) — do not edit or overwrite previous entries, only add new ones.
+- **No session log**: don't keep a log of sessions or requests in the repo, the pull request description records what changed and why.
+- **CI/CD**: `.github/workflows/cd.yaml` runs on a push to `main` or a pull request: it calls `ci.yaml`, the tests for the files a change touches, and only if they pass builds and pushes the affected images (`bin/ci-changes.sh` decides what is affected, `bin/ci-image-tag.sh` the tag). A pull request's push pushes `<version>-<branch>-<yymmdd-hhmmss>`, merging to `main` pushes the release, the version in `voters-api/pom.xml` (keep `simulator/api/pom.xml`'s the same), so set a new version for a release. A manual run of `CD` builds one image, with a tag given or the default. CI and the `changes` job run on the `pc-dae-voters-voters-runners` scale set, only the `images` job on `cd-pc-dae-voters-voters`, the one with the Docker Hub push token, keep it that way. Run the same tests locally before pushing, see Commands. `voters-loader` needs the data folder, so CD doesn't build it.
 - Never commit `**/db-env.sh` or `loader.key` — these carry live credentials and are already gitignored.
 - Treat the dataset as synthetic unless real data has explicitly been loaded into `/data`.
