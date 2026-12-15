@@ -86,9 +86,20 @@ jobs:
         run: |
           for script in bin/*.sh db/*.sh tests/bin/*.sh; do bash -n "${script}"; done
           python -m compileall -q db voters-cli
+      # The runner image has no shellcheck and no sudo, it comes from its project's release
+      - name: Install shellcheck
+        env:
+          SHELLCHECK_VERSION: v0.10.0
+        run: |
+          mkdir -p "${HOME}/.local/bin"
+          curl -sSfL -o "${RUNNER_TEMP}/shellcheck.tar.xz" \
+            "https://github.com/koalaman/shellcheck/releases/download/${SHELLCHECK_VERSION}/shellcheck-${SHELLCHECK_VERSION}.linux.$(uname -m).tar.xz"
+          python3 -c 'import sys, tarfile; t = tarfile.open(sys.argv[1]); m = t.getmember(sys.argv[2]); m.name = "shellcheck"; t.extract(m, sys.argv[3])' \
+            "${RUNNER_TEMP}/shellcheck.tar.xz" "shellcheck-${SHELLCHECK_VERSION}/shellcheck" "${HOME}/.local/bin"
+          echo "${HOME}/.local/bin" >> "${GITHUB_PATH}"
       - name: Shellcheck the loader's and CI's scripts
         run: |
-          if ! command -v shellcheck >/dev/null; then sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck; fi
+          shellcheck --version
           shellcheck bin/make-data-subset.sh bin/kind-load-data.sh bin/build-images.sh bin/ci-changes.sh \
             bin/check-deploy.sh tests/bin/*.sh
       - name: Test the data subset and the voters-loader Job's command
@@ -102,18 +113,24 @@ jobs:
     runs-on: pc-dae-voters-voters-runners
     env:
       KUBECONFORM_VERSION: v0.7.0
+      KUBECTL_VERSION: v1.33.4
+      FLUX_VERSION: 2.6.4
     steps:
       - uses: actions/checkout@v4
-      # The runner image has kubectl and flux, kubeconform comes from its project's release
-      - name: Install kubeconform
+      # From the tools' own releases, the runner image doesn't have them
+      - name: Install kubectl, flux and kubeconform
         run: |
           case "$(uname -m)" in x86_64) arch=amd64 ;; aarch64|arm64) arch=arm64 ;; *) echo "Unknown architecture $(uname -m)"; exit 1 ;; esac
           mkdir -p "${HOME}/.local/bin"
+          curl -sSfL -o "${HOME}/.local/bin/kubectl" "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/${arch}/kubectl"
+          chmod +x "${HOME}/.local/bin/kubectl"
+          curl -sSfL "https://github.com/fluxcd/flux2/releases/download/v${FLUX_VERSION}/flux_${FLUX_VERSION}_linux_${arch}.tar.gz" \
+            | tar -xz -C "${HOME}/.local/bin" flux
           curl -sSfL "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-${arch}.tar.gz" \
             | tar -xz -C "${HOME}/.local/bin" kubeconform
           echo "${HOME}/.local/bin" >> "${GITHUB_PATH}"
-          kubectl version --client
-          flux version --client
+          "${HOME}/.local/bin/kubectl" version --client
+          "${HOME}/.local/bin/flux" version --client
       - name: Build, substitute and validate the kind and EKS manifests
         run: bin/check-deploy.sh
 
