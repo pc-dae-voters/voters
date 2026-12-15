@@ -20,3 +20,4 @@ simulator/api/src/main/resources/static/simulator
 !db/requirements.txt
 !bin/load-data.sh
 !bin/kind-load-data.sh
+!bin/make-data-subset.sh
