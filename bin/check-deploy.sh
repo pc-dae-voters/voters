@@ -2,9 +2,11 @@
 
 # Checks the manifests in deploy/kind and deploy/eks: builds each with kustomize, substitutes the variables the app's
 # Flux Kustomization does, with flux envsubst --strict, so a variable without a value or a default fails, and
-# validates the result against the Kubernetes schemas with kubeconform. Run by CI, see .github/workflows/ci.yaml
-# Usage: bin/check-deploy.sh [<folder>...], default deploy/kind deploy/eks. Needs kubectl, flux and kubeconform
-# Version: 1.0
+# validates the result against the Kubernetes schemas with kubeconform. Checks every StatefulSet has
+# podManagementPolicy: Parallel, so a new image tag replaces a pod stuck pulling an image, see deploy/kind/README.md.
+# Run by CI, see .github/workflows/ci.yaml
+# Usage: bin/check-deploy.sh [<folder>...], default deploy/kind deploy/eks. Needs kubectl, flux, kubeconform and yq
+# Version: 1.1
 
 set -euo pipefail
 
@@ -26,4 +28,10 @@ for folder in "$@"; do
     kubectl kustomize "${ROOT_DIR}/${folder}" > "${WORK}/built.yaml"
     flux envsubst --strict < "${WORK}/built.yaml" > "${WORK}/substituted.yaml"
     kubeconform -strict -summary "${WORK}/substituted.yaml"
+    ordered="$(yq -N 'select(.kind == "StatefulSet" and .spec.podManagementPolicy != "Parallel") | .metadata.name' \
+        "${WORK}/substituted.yaml")"
+    if [[ -n "${ordered}" ]]; then
+        echo "These StatefulSets need podManagementPolicy: Parallel, see deploy/kind/README.md: ${ordered//$'\n'/ }" >&2
+        exit 1
+    fi
 done

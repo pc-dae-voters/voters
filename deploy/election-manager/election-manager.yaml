@@ -25,9 +25,15 @@ metadata:
   namespace: ${nameSpace}
   labels:
     app: election-manager
+  # podManagementPolicy can't be changed on an existing StatefulSet, Flux deletes and recreates it when it changes
+  annotations:
+    kustomize.toolkit.fluxcd.io/force: enabled
 spec:
   replicas: 1
   serviceName: election-manager
+  # With OrderedReady a rolling update waits for ever for a pod that isn't Ready, e.g. one stuck pulling an image tag
+  # that was never pushed, so a new tag doesn't replace it. With Parallel the update replaces it
+  podManagementPolicy: Parallel
   selector:
     matchLabels:
       app: election-manager

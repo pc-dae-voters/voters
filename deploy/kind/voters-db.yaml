@@ -24,9 +24,16 @@ metadata:
   namespace: ${nameSpace}
   labels:
     app: voters-db
+  # podManagementPolicy can't be changed on an existing StatefulSet, Flux deletes and recreates it when it changes. The
+  # database's volume, data-voters-db-0, is kept
+  annotations:
+    kustomize.toolkit.fluxcd.io/force: enabled
 spec:
   serviceName: voters-db
   replicas: 1
+  # With OrderedReady a rolling update waits for ever for a pod that isn't Ready, e.g. one stuck pulling an image tag
+  # that was never pushed, so a new tag doesn't replace it. With Parallel the update replaces it
+  podManagementPolicy: Parallel
   selector:
     matchLabels:
       app: voters-db

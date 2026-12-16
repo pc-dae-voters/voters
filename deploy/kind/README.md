@@ -26,7 +26,7 @@ Or build them and push them to the kind cluster's local registry, `localhost:500
 
 The image tag is the `voters-api` version in `voters-api/pom.xml`. `--restart` deletes the pods that use the built images, so they start with them; not `kubectl rollout restart`, which Flux undoes. `--images` builds some of them, e.g. `--images voters-sim-engine --restart`.
 
-A new tag recreates the `voters-loader` Job, which brings a loaded database's schema up to date. A StatefulSet's pod stuck pulling an image that wasn't pushed yet isn't replaced when the tag changes: delete it, e.g. `kubectl delete pod -n voters election-manager-0`.
+A new tag recreates the `voters-loader` Job, which brings a loaded database's schema up to date. The StatefulSets, `voters-db`, `election-manager` and `sim-worker`, use `podManagementPolicy: Parallel`, so a new tag replaces a pod stuck pulling an image that wasn't pushed, e.g. `ImagePullBackOff`. With the default, `OrderedReady`, the rolling update waits for ever for the stuck pod to be Ready, and you have to delete it. The policy can't be changed on an existing StatefulSet, so `voters-db` and `election-manager` have the `kustomize.toolkit.fluxcd.io/force: enabled` annotation: Flux deletes and recreates them when it, or another field that can't be changed, changes. The database's volume, `data-voters-db-0`, is kept, a StatefulSet's PersistentVolumeClaims aren't deleted with it.
 
 ## The data
 
