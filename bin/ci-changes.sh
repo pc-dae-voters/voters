@@ -33,7 +33,7 @@ function changed() {
 
 java="$(changed '^(pom\.xml|mvnw|\.mvn/|voters-api/|simulator/api/)')"
 go="$(changed '^go/')"
-ui="$(changed '^(simulator/ui/|voters-api/src/main/resources/static/)')"
+ui="$(changed '^(simulator/ui/|voters-api/src/main/resources/static/|tests/ui/)')"
 db="$(changed '^(db/|bin/|voters-cli/|tests/bin/)')"
 deploy="$(changed '^(deploy/|bin/check-deploy\.sh)')"
 workflows="$(changed '^\.github/(workflows/|actionlint\.yaml)')"

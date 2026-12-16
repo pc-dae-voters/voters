@@ -1,0 +1,11 @@
+{
+  "name": "voters-web-ui-tests",
+  "private": true,
+  "description": "Tests of the voters API's web UI, voters-api/src/main/resources/static, in jsdom",
+  "scripts": {
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "jsdom": "25.0.1"
+  }
+}

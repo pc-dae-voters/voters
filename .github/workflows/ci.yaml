@@ -70,8 +70,16 @@ jobs:
         with:
           node-version: '22'
           cache: npm
-          cache-dependency-path: simulator/ui/package-lock.json
+          cache-dependency-path: |
+            simulator/ui/package-lock.json
+            tests/ui/package-lock.json
       - run: npm ci && npm run build
+      # The voters API's web UI, plain scripts tested in jsdom, see tests/ui
+      - name: Test the voters API's web UI
+        working-directory: tests/ui
+        run: |
+          for script in ../../voters-api/src/main/resources/static/js/*.js; do node --check "${script}"; done
+          npm ci && npm test
 
   db:
     needs: changes

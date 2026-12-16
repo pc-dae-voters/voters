@@ -95,6 +95,10 @@ java -jar target/voters-api-*.jar
 
 The API will be available at `http://localhost:8080`, the web UI at `http://localhost:8080/`, which asks you to sign in. On a kind or EKS cluster it is at `https://voters.<dnsSuffix>`, see [Using the API with curl](#using-the-api-with-curl).
 
+### The web UI
+
+The web UI, `src/main/resources/static`, never asks for an id. A field or list filter that refers to another record, e.g. a candidate's citizen or contest, is found by typing part of its name: the matches are listed with a summary that tells people with the same name apart, their date of birth for citizens. Hovering over a match, or moving to it with the arrow keys, shows its details, a citizen's address and constituency too, clicking it or pressing Enter chooses it, and double-clicking it opens its record in a new window. The form still gives the API the record's id. The search is `js/refsearch.js`, and which filter each resource is searched with and the details it shows are `PICK` in `js/app.js`. Its tests run in jsdom, `cd tests/ui && npm ci && npm test`, from the repository's root.
+
 ## Maven Coordinates
 
 - **groupId:** `dae.pc`

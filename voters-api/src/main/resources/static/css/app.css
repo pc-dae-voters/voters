@@ -273,6 +273,30 @@ dl.fields dd { margin: 0; word-break: break-word; }
 .form-grid .wide { grid-column: 1 / -1; }
 .hint { color: var(--muted); font-size: 12px; font-weight: 400; }
 
+.ref-search { position: relative; display: block; }
+.ref-search > input[type=search] { width: 100%; }
+.ref-pop { position: absolute; top: calc(100% + 2px); left: 0; z-index: 20; display: grid; gap: 4px; width: max(100%, 320px); max-width: 90vw; }
+.ref-matches, .ref-details {
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  box-shadow: 0 4px 12px rgba(16, 24, 40, .15);
+  color: var(--text);
+  font-size: 13px;
+}
+.ref-matches { max-height: 260px; overflow-y: auto; padding: 4px 0; list-style: none; }
+.ref-matches li { display: grid; gap: 1px; padding: 5px 10px; cursor: pointer; user-select: none; }
+.ref-matches li.active { background: var(--accent-soft); }
+.ref-matches li[aria-selected=true] .ref-label::after { content: " ✓"; color: var(--ok); }
+.ref-matches li.ref-none { color: var(--muted); cursor: default; }
+.ref-summary { color: var(--muted); font-size: 12px; }
+.ref-details { display: block; padding: 8px 10px; }
+.ref-details-head { margin-bottom: 4px; font-weight: 600; }
+.ref-details dl.fields { gap: 2px 12px; }
+.ref-details dl.fields dt { font-size: 12px; }
+.ref-matches[hidden], .ref-details[hidden] { display: none; }
+
 .pill { display: inline-block; padding: 0 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
 .pill.yes { background: var(--ok-soft); color: var(--ok); }
 .pill.no { background: var(--surface-2); color: var(--muted); }

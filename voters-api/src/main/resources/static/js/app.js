@@ -33,7 +33,7 @@ const RESOURCES = {
       col('registrationDate', 'Registered', { sort: 'registrationDate' }),
     ],
     filters: [
-      field('id', 'Voter ID', { type: 'number' }), field('q', 'Name'), field('citizenId', 'Citizen ID', { type: 'number' }), field('postcode', 'Postcode'), field('place', 'Place'),
+      field('id', 'Voter ID', { type: 'number' }), field('q', 'Name'), field('citizenId', 'Citizen', { type: 'ref', ref: 'citizens' }), field('postcode', 'Postcode'), field('place', 'Place'),
       field('constituency', 'Constituency'), field('openRegister', 'Open register', { type: 'bool' }),
     ],
     fields: [
@@ -184,7 +184,7 @@ const RESOURCES = {
       col('fatherName', 'Father', { link: link('citizens', 'fatherId') }),
       col('motherName', 'Mother', { link: link('citizens', 'motherId') }),
     ],
-    filters: [field('id', 'Birth ID', { type: 'number' }), field('q', 'Name'), field('citizenId', 'Citizen ID', { type: 'number' }), field('parent', 'Parent\'s name'), field('place', 'Place')],
+    filters: [field('id', 'Birth ID', { type: 'number' }), field('q', 'Name'), field('citizenId', 'Citizen', { type: 'ref', ref: 'citizens' }), field('parent', 'Parent\'s name'), field('place', 'Place')],
     fields: [
       field('citizenId', 'Citizen', { type: 'ref', ref: 'citizens' }),
       field('date', 'Date of birth', { type: 'date', required: true }),
@@ -205,7 +205,7 @@ const RESOURCES = {
       col('marriedDate', 'Married', { sort: 'marriedDate' }),
       col('divorcedDate', 'Divorced', { sort: 'divorcedDate' }),
     ],
-    filters: [field('id', 'Marriage ID', { type: 'number' }), field('q', 'Partner\'s name'), field('citizenId', 'Partner\'s citizen ID', { type: 'number' }), field('current', 'Still married', { type: 'bool' })],
+    filters: [field('id', 'Marriage ID', { type: 'number' }), field('q', 'Partner\'s name'), field('citizenId', 'Partner', { type: 'ref', ref: 'citizens' }), field('current', 'Still married', { type: 'bool' })],
     fields: [
       field('partner1Id', 'Partner', { type: 'ref', ref: 'citizens', required: true }),
       field('partner2Id', 'Partner', { type: 'ref', ref: 'citizens', required: true }),
@@ -222,7 +222,7 @@ const RESOURCES = {
       col('changeDate', 'Date', { sort: 'changeDate' }),
       col('details', 'Details', { json: true }),
     ],
-    filters: [field('id', 'Change ID', { type: 'number' }), field('q', 'Citizen\'s name'), field('citizenId', 'Citizen ID', { type: 'number' })],
+    filters: [field('id', 'Change ID', { type: 'number' }), field('q', 'Citizen\'s name'), field('citizenId', 'Citizen', { type: 'ref', ref: 'citizens' })],
     fields: [
       field('citizenId', 'Citizen', { type: 'ref', ref: 'citizens', required: true }),
       field('changeDate', 'Date', { type: 'date', required: true }),
@@ -250,7 +250,7 @@ const RESOURCES = {
       field('name', 'Name', { required: true, hint: 'e.g. General election 2029' }),
       field('electionDate', 'Polling day', { type: 'date', required: true, hint: 'After today' }),
       field('type', 'Type', { type: 'select', options: ['NATIONAL', 'BY_ELECTION'], labels: { NATIONAL: 'General election', BY_ELECTION: 'By-election' }, required: true, readonlyOnEdit: true }),
-      field('constituencyId', 'Constituency', { type: 'ref', ref: 'constituencies', search: true, readonlyOnEdit: true, hint: 'By-elections only, start typing a name' }),
+      field('constituencyId', 'Constituency', { type: 'ref', ref: 'constituencies', readonlyOnEdit: true, hint: 'By-elections only' }),
       field('pollsOpen', 'Polls open', { type: 'time', hint: 'Defaults to 07:00' }),
       field('pollsClose', 'Polls close', { type: 'time', hint: 'Defaults to 22:00' }),
     ],
@@ -297,14 +297,14 @@ const RESOURCES = {
     ],
     filters: [
       field('electionId', 'Election', { type: 'select', optionsFrom: 'elections', optionValue: 'id', optionLabel: 'name' }),
-      field('contestId', 'Contest ID', { type: 'number' }),
+      field('contestId', 'Contest', { type: 'ref', ref: 'contests' }),
       field('partyCode', 'Party', { type: 'select', optionsFrom: 'parties', optionValue: 'code', optionLabel: 'name' }),
-      field('citizenId', 'Citizen ID', { type: 'number' }),
+      field('citizenId', 'Citizen', { type: 'ref', ref: 'citizens' }),
     ],
     fields: [
       field('contestId', 'Contest', { type: 'ref', ref: 'contests', required: true }),
       field('partyCode', 'Party', { type: 'select', optionsFrom: 'parties', optionValue: 'code', optionLabel: 'name', required: true }),
-      field('citizenId', 'Citizen', { type: 'ref', ref: 'citizens', required: true, hint: 'A voter, 18 or over' }),
+      field('citizenId', 'Citizen', { type: 'ref', ref: 'citizens', searchParams: { alive: true }, required: true, hint: 'A voter, 18 or over' }),
     ],
     detailFields: ['voterId', 'nominatedBy'],
   },
@@ -344,7 +344,7 @@ const RESOURCES = {
     filters: [
       field('open', 'Not yet filled', { type: 'select', options: ['true'], labels: { true: 'Open only' } }),
       field('reason', 'Reason', { type: 'select', options: ['DEATH', 'RESIGNATION'] }),
-      field('constituencyId', 'Constituency ID', { type: 'number' }),
+      field('constituencyId', 'Constituency', { type: 'ref', ref: 'constituencies' }),
     ],
     fields: [],
   },
@@ -373,7 +373,7 @@ const RESOURCES = {
       col('citizenName', 'Citizen', { link: link('citizens', 'citizenId') }),
       col('context', 'Roles', { json: true }),
     ],
-    filters: [field('id', 'User ID', { type: 'number' }), field('q', 'Username'), field('name', 'Citizen\'s name'), field('citizenId', 'Citizen ID', { type: 'number' })],
+    filters: [field('id', 'User ID', { type: 'number' }), field('q', 'Username'), field('name', 'Citizen\'s name'), field('citizenId', 'Citizen', { type: 'ref', ref: 'citizens' })],
     fields: [
       field('username', 'Username', { hint: 'Defaults to the citizen\'s ID' }),
       field('citizenId', 'Citizen', { type: 'ref', ref: 'citizens' }),
@@ -389,6 +389,35 @@ const RESOURCES = {
     fields: [field('code', 'Code', { required: true }), field('description', 'Description')],
     related: r => [{ title: 'Citizens', resource: 'citizens', params: { statusCode: r.code } }],
   },
+};
+
+// How a reference field finds a resource's records, see refsearch.js: param is the list filter the typed text is given
+// to, default q, summary tells matches with the same name apart, details are shown for the highlighted match
+const join = (...parts) => parts.filter(p => p !== null && p !== undefined && p !== '').join(', ');
+const PICK = {
+  citizens: {
+    summary: r => join(r.gender, r.birthDate && `born ${fmtDate(r.birthDate)}`, r.died && `died ${fmtDate(r.died)}`, r.statusDescription),
+    details: async r => {
+      const voter = r.voterId ? await api(`voters/${r.voterId}`).catch(() => null) : null;
+      return [['Citizen ID', r.id], ['Gender', r.gender], ['Born', fmtDate(r.birthDate)], ['Died', fmtDate(r.died)],
+        ['Status', r.statusDescription], ['Voter ID', r.voterId], ['Address', voter && join(voter.address, voter.postcode)],
+        ['Constituency', voter?.constituencyName]];
+    },
+  },
+  contests: {
+    param: 'constituency',
+    summary: r => join(r.election, r.status),
+    details: async r => [['Election', r.election], ['Polling day', fmtDate(r.electionDate)], ['Status', r.status], ['Electorate', r.electorate]],
+  },
+  constituencies: {
+    summary: r => join(r.code, r.region || r.nation),
+    details: async r => [['Code', r.code], ['Nation', r.nation], ['Region', r.region], ['Type', r.ctype]],
+  },
+  addresses: {
+    summary: r => join(r.postcode, r.constituencyName),
+    details: async r => [['Postcode', r.postcode], ['Place', r.placeName], ['Constituency', r.constituencyName]],
+  },
+  places: { summary: r => r.countryName },
 };
 
 const PAGING = ['page', 'size', 'sort'];
@@ -614,6 +643,7 @@ async function filterInput(f, value) {
     return `<select ${name}><option value="">Any</option>${opts.map(([v, l]) =>
       `<option value="${esc(v)}" ${String(value) === String(v) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
   }
+  if (f.type === 'ref') return refInput(f, value, `filter-${f.name}`, false);
   return `<input ${name} type="${{ number: 'number', date: 'date' }[f.type] || 'search'}" value="${esc(value ?? '')}">`;
 }
 
@@ -632,6 +662,7 @@ async function list(resource, params) {
     <div class="card" id="results"></div>`;
   const form = document.getElementById('filters');
   if (form) {
+    def.filters.filter(f => f.type === 'ref').forEach(f => watchRef(form, f, `filter-${f.name}`));
     form.addEventListener('submit', e => {
       e.preventDefault();
       const values = Object.fromEntries(extra);
@@ -713,74 +744,40 @@ async function formInput(f, value, editing) {
   }
   if (f.type === 'json') return `<textarea ${attrs} rows="5">${esc(value ? JSON.stringify(value, null, 2) : '')}</textarea>`;
   if (f.type === 'password') return `<input type="password" autocomplete="new-password" ${attrs}>`;
-  if (f.type === 'ref' && f.search) {
-    // The id is in the hidden input, which is what the form submits. The visible input finds it by name, see watchRef
-    return `<input type="hidden" name="${esc(f.name)}" value="${esc(value ?? '')}">
-      <input type="search" id="f-${esc(f.name)}" list="list-${esc(f.name)}" autocomplete="off" ${editing && f.readonlyOnEdit ? 'readonly' : ''}>
-      <datalist id="list-${esc(f.name)}"></datalist>`;
-  }
-  const type = { date: 'date', time: 'time', number: 'number', ref: 'number' }[f.type] || 'text';
+  if (f.type === 'ref') return refInput(f, value, `f-${f.name}`, editing && f.readonlyOnEdit);
+  const type = { date: 'date', time: 'time', number: 'number' }[f.type] || 'text';
   return `<input type="${type}" ${type === 'number' ? 'step="any"' : ''} ${attrs} value="${esc(value ?? '')}">`;
 }
 
-// Shows the name of the record a reference field's id refers to, as it is typed
-function watchRef(form, f) {
-  if (f.search) return watchSearchRef(form, f);
-  const input = form.elements[f.name];
-  const out = document.getElementById(`ref-${f.name}`);
-  const lookup = async () => {
-    const id = input.value.trim();
-    if (!id) { out.textContent = `${RESOURCES[f.ref].singular} ID`; return; }
-    try {
-      const r = await api(`${f.ref}/${encodeURIComponent(id)}`);
-      out.innerHTML = `<a href="${href(f.ref, id)}" target="_blank" rel="noopener">${esc(RESOURCES[f.ref].label(r))}</a>`;
-    } catch {
-      out.textContent = `No ${RESOURCES[f.ref].singular.toLowerCase()} with ID ${id}`;
-    }
-  };
-  input.addEventListener('change', lookup);
-  lookup();
+// A reference field, found by typing its record's name, see refsearch.js. The hidden input has the field's name and the
+// id, which is what the form submits
+function refInput(f, value, id, readonly) {
+  return `<span class="ref-search"><input type="hidden" name="${esc(f.name)}" value="${esc(value ?? '')}">
+      <input type="search" id="${esc(id)}" ${f.required ? 'required' : ''} ${readonly ? 'readonly' : ''} placeholder="Start typing a name">
+      <span class="ref-pop"><ul class="ref-matches" id="${esc(id)}-matches"></ul><span class="ref-details" id="${esc(id)}-details"></span></span>
+    </span><span class="hint" id="${esc(id)}-out"></span>`;
 }
 
-// A reference field that is found by typing the name of the record: matching names are offered in a drop down list and
-// choosing one sets the hidden id input
-function watchSearchRef(form, f) {
-  const hidden = form.elements[f.name];
-  const input = document.getElementById(`f-${f.name}`);
-  const list = document.getElementById(`list-${f.name}`);
-  const out = document.getElementById(`ref-${f.name}`);
-  const label = RESOURCES[f.ref].label;
-  const noun = RESOURCES[f.ref].singular.toLowerCase();
-  let found = new Map();
-  let latest = 0;
-  const choose = () => {
-    const id = found.get(input.value.trim().toLowerCase());
-    hidden.value = id ?? '';
-    input.setCustomValidity(input.value.trim() && id === undefined ? `Choose a ${noun} from the list` : '');
-    out.innerHTML = id === undefined ? '' : `<a href="${href(f.ref, id)}" target="_blank" rel="noopener">Open ${esc(input.value.trim())}</a>`;
-  };
-  const search = async () => {
-    const text = input.value.trim();
-    const mine = ++latest;
-    if (!text) { found = new Map(); list.innerHTML = ''; choose(); return; }
-    try {
-      const page = await api(`${f.ref}${qs({ q: text, size: 10 })}`);
-      if (mine !== latest) return;
-      found = new Map(page.content.map(r => [label(r).toLowerCase(), idOf(RESOURCES[f.ref], r)]));
-      list.innerHTML = page.content.map(r => `<option value="${esc(label(r))}"></option>`).join('');
-    } catch (e) {
-      if (mine !== latest || e instanceof SignedOut) return;
-    }
-    choose();
-  };
-  input.addEventListener('input', search);
-  if (hidden.value) {
-    api(`${f.ref}/${encodeURIComponent(hidden.value)}`).then(r => {
-      input.value = label(r);
-      found.set(label(r).toLowerCase(), hidden.value);
-      choose();
-    }).catch(() => { out.textContent = `No ${noun} with ID ${hidden.value}`; });
-  }
+function watchRef(form, f, id) {
+  const def = RESOURCES[f.ref];
+  const pick = PICK[f.ref] || {};
+  return refSearch({
+    input: document.getElementById(id),
+    hidden: form.elements[f.name],
+    list: document.getElementById(`${id}-matches`),
+    details: document.getElementById(`${id}-details`),
+    out: document.getElementById(`${id}-out`),
+  }, {
+    noun: def.singular.toLowerCase(),
+    search: text => api(`${f.ref}${qs({ ...f.searchParams, [pick.param || 'q']: text, size: 10 })}`).then(p => p.content),
+    get: refId => api(`${f.ref}/${encodeURIComponent(refId)}`),
+    idOf: r => idOf(def, r),
+    label: def.label,
+    summary: pick.summary,
+    details: pick.details,
+    url: refId => href(f.ref, refId),
+    open: url => window.open(url, '_blank', 'noopener'),
+  });
 }
 
 function readForm(def, form) {
@@ -802,7 +799,7 @@ async function editForm(resource, record, prefill = {}) {
   renderNav(resource);
   const fields = await Promise.all(def.fields.map(async f => `<label class="${f.wide || f.type === 'json' ? 'wide' : ''}" for="f-${esc(f.name)}">
       ${esc(f.label)}${f.required ? ' *' : ''}${await formInput(f, values[f.name], editing)}
-      ${f.type === 'ref' ? `<span class="hint" id="ref-${esc(f.name)}"></span>` : ''}${f.hint ? `<span class="hint">${esc(f.hint)}</span>` : ''}</label>`));
+      ${f.hint ? `<span class="hint">${esc(f.hint)}</span>` : ''}</label>`));
   const title = editing ? `Edit ${def.label(record)}` : `New ${def.singular.toLowerCase()}`;
   main.innerHTML = `<div class="page-head"><div><div class="crumbs"><a href="#/${resource}">${esc(def.title)}</a></div><h1>${esc(title)}</h1></div></div>
     <form class="card" id="edit-form" novalidate><div class="form-grid">${fields.join('')}</div>
@@ -810,7 +807,7 @@ async function editForm(resource, record, prefill = {}) {
       <div class="actions"><button class="primary">${editing ? 'Save' : 'Create'}</button>
       <a class="button" href="${editing ? href(resource, idOf(def, record)) : '#/' + resource}" id="cancel">Cancel</a></div></form>`;
   const form = document.getElementById('edit-form');
-  def.fields.filter(f => f.type === 'ref').forEach(f => watchRef(form, f));
+  def.fields.filter(f => f.type === 'ref').forEach(f => watchRef(form, f, `f-${f.name}`));
   if (editing) document.getElementById('cancel').addEventListener('click', e => { e.preventDefault(); route(); });
   form.addEventListener('submit', async e => {
     e.preventDefault();
