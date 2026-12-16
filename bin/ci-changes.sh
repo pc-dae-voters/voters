@@ -35,7 +35,7 @@ java="$(changed '^(pom\.xml|mvnw|\.mvn/|voters-api/|simulator/api/)')"
 go="$(changed '^go/')"
 ui="$(changed '^(simulator/ui/|voters-api/src/main/resources/static/)')"
 db="$(changed '^(db/|bin/|voters-cli/|tests/bin/)')"
-deploy="$(changed '^deploy/')"
+deploy="$(changed '^(deploy/|bin/check-deploy\.sh)')"
 workflows="$(changed '^\.github/(workflows/|actionlint\.yaml)')"
 
 # A new version rebuilds every image, as the tag is the version
