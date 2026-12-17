@@ -8,7 +8,9 @@
 # voters-loader has no data, the kind cluster's voters-loader Job mounts it, see deploy/kind/README.md.
 # Only the images job runs on the cluster's CD runner scale set, cd-pc-dae-voters-voters, whose environment has
 # DOCKERHUB_USERNAME and DOCKERHUB_TOKEN (a write token from Vault, see aws-eks-voters). The other jobs, including
-# CI's, which run the change's own code, run on pc-dae-voters-voters-runners, which has no push token.
+# CI's, which run the change's own code, run on pc-dae-voters-voters-runners, which has no push token. A RUNNER_PREFIX
+# Actions variable other than local puts <prefix>- before both, e.g. aws-cd-pc-dae-voters-voters, the EKS cluster's,
+# see the README's Choosing the runners' cluster.
 # The CD runners have no Docker daemon: the images job builds with their BuildKit sidecar, BUILDKIT_HOST, through
 # buildx's remote driver, and must build multi-platform images, which bin/build-images.sh pushes with buildx; its
 # single platform docker build and docker push need a daemon. docker login needs none, buildx pushes with its
@@ -51,7 +53,7 @@ jobs:
   changes:
     # Not a fork's pull request
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: pc-dae-voters-voters-runners
+    runs-on: ${{ format('{0}pc-dae-voters-voters-runners', vars.RUNNER_PREFIX != '' && vars.RUNNER_PREFIX != 'local' && format('{0}-', vars.RUNNER_PREFIX) || '') }}
     outputs:
       images: ${{ steps.images.outputs.images }}
       tag: ${{ steps.tag.outputs.tag }}
@@ -85,7 +87,7 @@ jobs:
     if: >-
       !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.images != '' &&
       (needs.ci.result == 'success' || github.event_name == 'workflow_dispatch')
-    runs-on: cd-pc-dae-voters-voters
+    runs-on: ${{ format('{0}cd-pc-dae-voters-voters', vars.RUNNER_PREFIX != '' && vars.RUNNER_PREFIX != 'local' && format('{0}-', vars.RUNNER_PREFIX) || '') }}
     strategy:
       fail-fast: false
       matrix:

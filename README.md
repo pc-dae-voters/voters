@@ -212,6 +212,25 @@ The images are on Docker Hub, `docker.io/paulcarltondae/voters-api`, `voters-ele
 
 The `CI` and `CD` workflows, `.github/workflows`, do this: on a push to `main` or a pull request, `CD` calls `CI`, which runs the Java, Go, UI, script, manifest and workflow checks for the files a change touches, and if they pass builds and pushes the affected images. A pull request pushes them tagged `<version>-<branch>-<yymmdd-hhmmss>`, e.g. `1.2.3-claude-issue-10-261214-171500`, a new tag for each push to its branch, and merging it to `main` pushes the release, tagged with the version in `voters-api/pom.xml`, so set a new version there and in `simulator/api/pom.xml` for a release. `CD` can also be run manually, from the Actions tab or with `gh workflow run cd.yaml -f image=voters-api [-f tag=<tag>]`: it builds the image chosen, with the tag given or by default `<version>-<branch>-<yymmdd-hhmmss>`, without running `CI`. `CI` and `CD`'s `changes` job run on the `pc-dae-voters-voters-runners` runner scale set, and only `CD`'s `images` job on `cd-pc-dae-voters-voters`, whose environment has the Docker Hub write credentials (`DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`), so the pull request's own code, which `CI` runs, can't read them.
 
+#### Choosing the runners' cluster
+
+The `RUNNER_PREFIX` Actions variable picks which cluster's runner scale sets every `CI` and `CD` job runs on, as in [pc-dae-gitops/mac-k8s](https://github.com/pc-dae-gitops/mac-k8s#where-the-runners-run):
+
+| `RUNNER_PREFIX` | Scale sets | e.g. |
+| --- | --- | --- |
+| unset, or `local` | the kind cluster's, the default | `pc-dae-voters-voters-runners`, `cd-pc-dae-voters-voters` |
+| anything else, e.g. `aws` | `<prefix>-<scale set>`, e.g. the EKS cluster's | `aws-pc-dae-voters-voters-runners`, `aws-cd-pc-dae-voters-voters` |
+
+GitHub resolves `vars` from the environment, then the repository, then the organisation, so an organisation variable sets it for every repository and this repository's variable overrides it. A variable can't be empty, so `local` means no prefix:
+
+```bash
+gh variable set RUNNER_PREFIX --repo pc-dae-voters/voters --body aws     # the EKS cluster's scale sets
+gh variable set RUNNER_PREFIX --repo pc-dae-voters/voters --body local   # the kind cluster's, whatever the organisation's says
+gh variable delete RUNNER_PREFIX --repo pc-dae-voters/voters             # back to the organisation's, or the kind cluster's
+```
+
+The prefixed scale sets must exist first, e.g. `aws-pc-dae-voters-voters-runners` and `aws-cd-pc-dae-voters-voters` in pc-dae-gitops/aws-eks-voters' `target-cluster/apps/inputs/apps.yaml`, the CD one with the Docker Hub credentials and BuildKit sidecar the kind cluster's has. GitHub has no runner fallback, a job for a scale set that doesn't exist waits until it times out, 24 hours. The Claude agent's own runner is chosen by the reusable workflow in pc-dae-gitops/mac-k8s, which follows `RUNNER_PREFIX` too, unless `CLAUDE_AGENT_RUNNER` names one scale set. CI's `bin/ci-runs-on-test.sh` evaluates every job's `runs-on` with GitHub's expression evaluator, `@actions/expressions`, for each setting, and checks that only `CD`'s `images` job runs on the CD scale set.
+
 A database loaded before a release that adds tables needs them added: run `bin/upgrade-db.sh` in the `voters-debug` pod, or on the manager VM. It only adds what's missing, so it can be run again. The `deploy/api` folder has the API's manifests, `deploy/election-manager` and `deploy/sim` the election manager's and simulator's, used by `deploy/eks` and `deploy/kind`.
 
 Users must sign in, the administrator, `admin`, with the `voters-db` secret's `ADMIN_PASSWORD`, if the app's secret in `apps.yaml` has it, otherwise with the random password the API logs when it first starts, `kubectl logs -n voters deploy/voters-api | grep 'administrator user'`. Paul Carlton, `paul.carlton`, a test person in the data folder's `test-people.json`, is also an administrator, see [docs/spec/access-control.md](docs/spec/access-control.md#test-people).

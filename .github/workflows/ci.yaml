@@ -1,7 +1,9 @@
 # CI: runs the tests for what a change touches, see bin/ci-changes.sh. The CD workflow, cd.yaml, calls it on a push
 # to main or a pull request, and builds the images only if it passes.
 # Its jobs run on the repository's runner scale set, pc-dae-voters-voters-runners, which has no registry credentials:
-# they run the change's own code.
+# they run the change's own code. The RUNNER_PREFIX Actions variable, the repository's or else the organisation's,
+# picks the cluster: unset or local, the kind cluster's scale set, otherwise <prefix>-<scale set>, e.g.
+# aws-pc-dae-voters-voters-runners, see the README's Choosing the runners' cluster.
 name: CI
 
 on:
@@ -12,7 +14,7 @@ permissions:
 
 jobs:
   changes:
-    runs-on: pc-dae-voters-voters-runners
+    runs-on: ${{ format('{0}pc-dae-voters-voters-runners', vars.RUNNER_PREFIX != '' && vars.RUNNER_PREFIX != 'local' && format('{0}-', vars.RUNNER_PREFIX) || '') }}
     outputs:
       java: ${{ steps.changes.outputs.java }}
       go: ${{ steps.changes.outputs.go }}
@@ -32,7 +34,7 @@ jobs:
   java:
     needs: changes
     if: needs.changes.outputs.java == 'true'
-    runs-on: pc-dae-voters-voters-runners
+    runs-on: ${{ format('{0}pc-dae-voters-voters-runners', vars.RUNNER_PREFIX != '' && vars.RUNNER_PREFIX != 'local' && format('{0}-', vars.RUNNER_PREFIX) || '') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -45,7 +47,7 @@ jobs:
   go:
     needs: changes
     if: needs.changes.outputs.go == 'true'
-    runs-on: pc-dae-voters-voters-runners
+    runs-on: ${{ format('{0}pc-dae-voters-voters-runners', vars.RUNNER_PREFIX != '' && vars.RUNNER_PREFIX != 'local' && format('{0}-', vars.RUNNER_PREFIX) || '') }}
     defaults:
       run:
         working-directory: go
@@ -60,7 +62,7 @@ jobs:
   ui:
     needs: changes
     if: needs.changes.outputs.ui == 'true'
-    runs-on: pc-dae-voters-voters-runners
+    runs-on: ${{ format('{0}pc-dae-voters-voters-runners', vars.RUNNER_PREFIX != '' && vars.RUNNER_PREFIX != 'local' && format('{0}-', vars.RUNNER_PREFIX) || '') }}
     defaults:
       run:
         working-directory: simulator/ui
@@ -84,7 +86,7 @@ jobs:
   db:
     needs: changes
     if: needs.changes.outputs.db == 'true'
-    runs-on: pc-dae-voters-voters-runners
+    runs-on: ${{ format('{0}pc-dae-voters-voters-runners', vars.RUNNER_PREFIX != '' && vars.RUNNER_PREFIX != 'local' && format('{0}-', vars.RUNNER_PREFIX) || '') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -109,7 +111,7 @@ jobs:
         run: |
           shellcheck --version
           shellcheck bin/make-data-subset.sh bin/kind-load-data.sh bin/build-images.sh bin/ci-changes.sh \
-            bin/check-deploy.sh tests/bin/*.sh
+            bin/check-deploy.sh bin/ci-runs-on-test.sh tests/bin/*.sh
       - name: Test the data subset, the voters-loader Job's command and the loaders' order
         run: |
           tests/bin/make-data-subset-test.sh
@@ -119,7 +121,7 @@ jobs:
   deploy:
     needs: changes
     if: needs.changes.outputs.deploy == 'true'
-    runs-on: pc-dae-voters-voters-runners
+    runs-on: ${{ format('{0}pc-dae-voters-voters-runners', vars.RUNNER_PREFIX != '' && vars.RUNNER_PREFIX != 'local' && format('{0}-', vars.RUNNER_PREFIX) || '') }}
     env:
       KUBECONFORM_VERSION: v0.7.0
       KUBECTL_VERSION: v1.33.4
@@ -146,7 +148,7 @@ jobs:
   workflows:
     needs: changes
     if: needs.changes.outputs.workflows == 'true'
-    runs-on: pc-dae-voters-voters-runners
+    runs-on: ${{ format('{0}pc-dae-voters-voters-runners', vars.RUNNER_PREFIX != '' && vars.RUNNER_PREFIX != 'local' && format('{0}-', vars.RUNNER_PREFIX) || '') }}
     env:
       ACTIONLINT_VERSION: 1.7.7
     steps:
@@ -160,3 +162,8 @@ jobs:
         run: |
           GOBIN="${RUNNER_TEMP}/bin" go install "github.com/rhysd/actionlint/cmd/actionlint@v${ACTIONLINT_VERSION}"
           "${RUNNER_TEMP}/bin/actionlint"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Every job's runs-on follows RUNNER_PREFIX, and only CD's images job runs on the CD scale set
+        run: bin/ci-runs-on-test.sh
