@@ -76,6 +76,8 @@ voters:
     # The simulator's user, added at startup if its password is set, see security.AdminBootstrap
     simulator-username: ${VOTERS_SIMULATOR_USERNAME:simulator}
     simulator-password: ${VOTERS_SIMULATOR_PASSWORD:}
+    # How often the API tries again to add those users if it couldn't when it started, e.g. before the tables existed
+    bootstrap-retry: ${VOTERS_BOOTSTRAP_RETRY:PT1M}
     # The key tokens are signed with, at least 32 bytes, base64 or text, the auth_keys table's newest key if not set
     jwt-secret: ${VOTERS_JWT_SECRET:}
     # How long tokens are valid for, and the longest a sign in can ask for, ISO 8601 durations

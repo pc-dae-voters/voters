@@ -111,12 +111,13 @@ jobs:
         run: |
           shellcheck --version
           shellcheck bin/make-data-subset.sh bin/kind-load-data.sh bin/build-images.sh bin/ci-changes.sh \
-            bin/check-deploy.sh bin/ci-runs-on-test.sh tests/bin/*.sh
-      - name: Test the data subset, the voters-loader Job's command and the loaders' order
+            bin/check-deploy.sh bin/ci-runs-on-test.sh bin/load-status.sh tests/bin/*.sh
+      - name: Test the data subset, the voters-loader Job's command, the loaders' order and the EKS load's status
         run: |
           tests/bin/make-data-subset-test.sh
           tests/bin/kind-load-data-test.sh
           tests/bin/load-data-test.sh
+          tests/bin/load-status-test.sh
 
   deploy:
     needs: changes

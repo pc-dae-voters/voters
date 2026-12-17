@@ -212,7 +212,7 @@ if [[ "${SKIP_DATA_LOAD}" == "false" ]]; then
         log_error "Couldn't start the data load. Aborting."
         exit 1
     }
-    log_success "Data load started on the manager instance, the voters-load unit, logging to ~/load-data.log"
+    log_success "Data load started on the manager instance, the voters-load unit, logging to ~/load-data.log, see its progress with ./bin/load-status.sh"
 else
     log_warning "Skipping data load (--skip-data-load or --users-only specified)"
 fi
@@ -221,6 +221,7 @@ fi
 echo ""
 echo -e "${GREEN}=== Setup Complete! ===${NC}"
 echo "Next steps:"
+echo "  • The data load's progress: ./bin/load-status.sh [--follow]"
 echo "  • SSH to manager instance: ./bin/mgr-ssh.sh"
 echo "  • Check database: ./bin/mgr-ssh.sh 'cd pc-dae-voters && ./bin/db-query.sh'"
 voters_host="$(kubectl get ingress voters-api -n voters -o jsonpath='{.spec.rules[0].host}' 2>/dev/null || true)"
