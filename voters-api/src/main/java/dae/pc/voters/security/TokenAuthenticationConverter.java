@@ -28,6 +28,11 @@ public class TokenAuthenticationConverter implements Converter<Jwt, AbstractAuth
 
     private static final Logger log = LoggerFactory.getLogger(TokenAuthenticationConverter.class);
 
+    // Why a token is refused, see rejectionReason
+    static final String NO_USER = "The token has no user";
+    static final String USER_GONE = "The token's user no longer exists";
+    static final String REVOKED = "The token has been revoked, sign in again";
+
     private final UserRepository userRepository;
     private final BirthRepository birthRepository;
     private final AccessControl accessControl;
@@ -49,18 +54,38 @@ public class TokenAuthenticationConverter implements Converter<Jwt, AbstractAuth
     public AbstractAuthenticationToken convert(Jwt jwt) {
         Object uid = jwt.getClaim("uid");
         if (!(uid instanceof Number id)) {
-            throw new InvalidBearerTokenException("The token has no user");
+            throw new InvalidBearerTokenException(NO_USER);
         }
         VoterPrincipal principal = transaction.execute(status -> {
             User user = userRepository.findById(id.intValue())
                     .filter(u -> u.getUsername().equals(jwt.getSubject()))
-                    .orElseThrow(() -> new InvalidBearerTokenException("The token's user no longer exists"));
+                    .orElseThrow(() -> new InvalidBearerTokenException(USER_GONE));
             if (!(jwt.getClaim("ver") instanceof Number version) || version.intValue() != user.getTokenVersion()) {
-                throw new InvalidBearerTokenException("The token has been revoked, sign in again");
+                throw new InvalidBearerTokenException(REVOKED);
             }
             return principal(user);
         });
         return new VoterAuthentication(principal, jwt);
+    }
+
+    /**
+     * Why a bearer token was refused, for the voters_auth_tokens_rejected_total metric: no_user, user_gone or revoked
+     * by this converter, expired, or invalid, e.g. malformed or signed with another key, by the decoder.
+     */
+    public static String rejectionReason(String message) {
+        if (message == null) {
+            return "invalid";
+        }
+        if (message.equals(NO_USER)) {
+            return "no_user";
+        }
+        if (message.equals(USER_GONE)) {
+            return "user_gone";
+        }
+        if (message.equals(REVOKED)) {
+            return "revoked";
+        }
+        return message.contains("expired") ? "expired" : "invalid";
     }
 
     /**

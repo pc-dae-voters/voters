@@ -115,9 +115,11 @@ func (v *Voter) voteAPI(ctx context.Context, contests []openContest, weights map
 			firstErr = errs[i]
 		}
 	}
-	v.metric("api_votes_total", float64(counts[cast]))
-	v.metric("api_votes_skipped_total", float64(counts[skipped]))
-	v.metric("api_votes_failed_total", float64(counts[failed]))
+	if v.Votes != nil {
+		v.Votes.WithLabelValues("cast").Add(float64(counts[cast]))
+		v.Votes.WithLabelValues("skipped").Add(float64(counts[skipped]))
+		v.Votes.WithLabelValues("failed").Add(float64(counts[failed]))
+	}
 	attrs := []any{"contests", len(contests), "cast", counts[cast], "skipped", counts[skipped], "failed", counts[failed],
 		"seconds", time.Since(start).Seconds()}
 	if firstErr != nil {
@@ -153,7 +155,7 @@ func (v *Voter) chooseVoters(ctx context.Context, c openContest, n int64) ([]int
 func (v *Voter) castAPI(ctx context.Context, b apiBallot) (outcome, error) {
 	id := strconv.Itoa(b.citizenID)
 	var token string
-	err := v.timed("login", func() (err error) {
+	err := v.Calls.Timed("login", func() (err error) {
 		token, err = v.API.Login(ctx, id, "password-"+id)
 		return err
 	})
@@ -161,10 +163,10 @@ func (v *Voter) castAPI(ctx context.Context, b apiBallot) (outcome, error) {
 		return refused(err, 401)
 	}
 	defer func() {
-		_ = v.timed("logout", func() error { return v.API.Logout(ctx, token) })
+		_ = v.Calls.Timed("logout", func() error { return v.API.Logout(ctx, token) })
 	}()
 	var ballot votersapi.Ballot
-	if err := v.timed("ballot", func() (err error) {
+	if err := v.Calls.Timed("ballot", func() (err error) {
 		ballot, err = v.API.Ballot(ctx, token)
 		return err
 	}); err != nil {
@@ -173,7 +175,7 @@ func (v *Voter) castAPI(ctx context.Context, b apiBallot) (outcome, error) {
 	if ballot.ContestID != b.contest.id || !ballot.Open || ballot.Voted {
 		return skipped, nil
 	}
-	if err := v.timed("vote", func() error { return v.API.Vote(ctx, token, b.contest.id, b.candidate) }); err != nil {
+	if err := v.Calls.Timed("vote", func() error { return v.API.Vote(ctx, token, b.contest.id, b.candidate) }); err != nil {
 		return refused(err, 403, 409)
 	}
 	return cast, nil
@@ -188,22 +190,4 @@ func refused(err error, statuses ...int) (outcome, error) {
 		}
 	}
 	return failed, err
-}
-
-// timed runs an API call, adding to its count, seconds and errors.
-func (v *Voter) timed(call string, f func() error) error {
-	start := time.Now()
-	err := f()
-	v.metric("api_"+call+"_requests_total", 1)
-	v.metric("api_"+call+"_seconds_total", time.Since(start).Seconds())
-	if err != nil {
-		v.metric("api_"+call+"_errors_total", 1)
-	}
-	return err
-}
-
-func (v *Voter) metric(name string, value float64) {
-	if v.Metric != nil {
-		v.Metric(name, value)
-	}
 }

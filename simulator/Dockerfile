@@ -24,5 +24,6 @@ FROM eclipse-temurin:21-jre
 RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin simulator
 COPY --from=build /src/simulator/api/target/sim-api-*.jar /app/sim-api.jar
 USER 10001
-EXPOSE 8080
+# The API, and the management port: health checks and metrics
+EXPOSE 8080 8081
 ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-jar", "/app/sim-api.jar"]

@@ -1,6 +1,7 @@
 package dae.pc.voters.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dae.pc.voters.metrics.VotersMetrics;
 import dae.pc.voters.security.TokenAuthenticationConverter;
 import dae.pc.voters.security.TokenService;
 import io.swagger.v3.oas.models.Components;
@@ -28,8 +29,9 @@ import java.io.IOException;
 import java.net.URI;
 
 /**
- * The API needs a bearer token, from POST /api/auth/login, except to sign in. The web UI, API documentation and health
- * checks don't. There are no sessions or cookies, so no CSRF protection is needed. What each user can do is checked by
+ * The API needs a bearer token, from POST /api/auth/login, except to sign in. The web UI and API documentation
+ * don't, nor do the health checks and metrics, which are on the management port, 8081, that the Service and ingress
+ * don't expose, see management.server.port. There are no sessions or cookies, so no CSRF protection is needed. What each user can do is checked by
  * security.AccessControlAspect.
  */
 @Configuration
@@ -38,7 +40,8 @@ public class SecurityConfig {
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http, TokenService tokenService,
-                                                   TokenAuthenticationConverter converter, ObjectMapper objectMapper) throws Exception {
+                                                   TokenAuthenticationConverter converter, ObjectMapper objectMapper,
+                                                   VotersMetrics metrics) throws Exception {
         http
                 .csrf(csrf -> csrf.disable())
                 .cors(Customizer.withDefaults())
@@ -50,8 +53,10 @@ public class SecurityConfig {
                         .anyRequest().permitAll())
                 .oauth2ResourceServer(oauth -> oauth
                         .jwt(jwt -> jwt.decoder(tokenService.decoder()).jwtAuthenticationConverter(converter))
-                        .authenticationEntryPoint((request, response, e) ->
-                                problem(objectMapper, request, response, HttpStatus.UNAUTHORIZED, e.getMessage()))
+                        .authenticationEntryPoint((request, response, e) -> {
+                            metrics.tokenRejected(TokenAuthenticationConverter.rejectionReason(e.getMessage()));
+                            problem(objectMapper, request, response, HttpStatus.UNAUTHORIZED, e.getMessage());
+                        })
                         .accessDeniedHandler((request, response, e) ->
                                 problem(objectMapper, request, response, HttpStatus.FORBIDDEN, e.getMessage())))
                 .exceptionHandling(errors -> errors

@@ -6,6 +6,9 @@ import (
 	"net/http/httptest"
 	"sync"
 	"testing"
+
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 )
 
 // TestSessionSignsInAgain checks a session signs in once, and again when its token's refused.
@@ -29,8 +32,8 @@ func TestSessionSignsInAgain(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	metrics := map[string]float64{}
-	s := NewSession(New(srv.URL, 2), "simulator", "s", func(name string, v float64) { metrics[name] += v })
+	calls := NewCalls(prometheus.NewRegistry(), "test")
+	s := NewSession(New(srv.URL, 2), "simulator", "s", calls)
 	ctx := context.Background()
 	var out map[string]any
 	for range 2 {
@@ -51,7 +54,10 @@ func TestSessionSignsInAgain(t *testing.T) {
 	if logins != 2 {
 		t.Fatalf("signed in %d times, want 2", logins)
 	}
-	if metrics["api_citizen_get_requests_total"] != 4 || metrics["api_citizen_get_errors_total"] != 1 {
-		t.Fatalf("metrics %v", metrics)
+	requests := testutil.ToFloat64(calls.Requests.WithLabelValues("citizen_get"))
+	errors := testutil.ToFloat64(calls.Errors.WithLabelValues("citizen_get"))
+	loginCalls := testutil.ToFloat64(calls.Requests.WithLabelValues("login"))
+	if requests != 4 || errors != 1 || loginCalls != 2 {
+		t.Fatalf("citizen_get requests %g, errors %g, login requests %g", requests, errors, loginCalls)
 	}
 }

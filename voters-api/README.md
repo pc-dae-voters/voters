@@ -366,12 +366,28 @@ With the inclusion of `springdoc-openapi`, the API documentation is automaticall
 - **Swagger UI**: `http://localhost:8080/swagger-ui.html`, which can also send requests, sign in with `POST /api/auth/login` and give the token to its Authorize button
 - **OpenAPI 3.0 Spec (JSON)**: `http://localhost:8080/v3/api-docs`
 
-## Health Check
+## Health checks and metrics
+
+These are on the management port, `MANAGEMENT_PORT`, default 8081, not 8080, so the Service and ingress don't expose them:
 
 - `GET /actuator/health` - Application health status
 - `GET /actuator/health/liveness` and `GET /actuator/health/readiness` - Kubernetes probes
 - `GET /actuator/info` - Application information
-- `GET /actuator/metrics` - Application metrics
+- `GET /actuator/metrics` - Application metrics, as JSON, needs a token
+- `GET /actuator/prometheus` - The metrics in the Prometheus format, which the cluster's collector scrapes, from the pod's `prometheus.io` annotations
+
+As well as Spring Boot's, e.g. `http_server_requests_seconds` by URI template, the JVM's and `hikaricp_connections_*`, the API serves its own. Their labels only ever have a few values, never a citizen's, user's, constituency's or election's id:
+
+| Metric | Labels | What |
+| --- | --- | --- |
+| `voters_auth_logins_total` | `outcome`: `success`, `bad_password`, `unknown_user` | Sign ins |
+| `voters_auth_tokens_rejected_total` | `reason`: `expired`, `revoked`, `user_gone`, `no_user`, `invalid` | Bearer tokens refused |
+| `voters_access_denied_total` | `resource`, `operation` | Operations the access control refused, 403 |
+| `voters_records_changed_total` | `resource`, `operation` | Records created, changed or deleted, e.g. births, deaths, moves |
+| `voters_votes_cast_total` | | Votes committed |
+| `voters_votes_refused_total` | `reason`: `polls_closed`, `not_eligible`, `already_voted`, `not_a_candidate` | Votes refused |
+| `voters_user_sync_seconds`, `voters_user_sync_users_total`, `voters_user_sync_failures_total` | `action`: `added`, `removed` | The daily sync of the citizens' users |
+| `voters_admin_bootstrap_done` | | 1 once the administrator and the simulator's users exist |
 
 ## Development
 

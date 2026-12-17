@@ -31,6 +31,11 @@ spec:
       app: sim-api
   template:
     metadata:
+      # The cluster's collector scrapes the metrics from the management port, which the Service doesn't expose
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8081"
+        prometheus.io/path: /actuator/prometheus
       labels:
         app: sim-api
     spec:
@@ -65,21 +70,24 @@ spec:
           ports:
             - name: http
               containerPort: 8080
+            # The health checks and metrics, see management.server.port in application.yml
+            - name: management
+              containerPort: 8081
           startupProbe:
             httpGet:
               path: /actuator/health/liveness
-              port: http
+              port: management
             periodSeconds: 5
             failureThreshold: 36
           livenessProbe:
             httpGet:
               path: /actuator/health/liveness
-              port: http
+              port: management
             periodSeconds: 20
           readinessProbe:
             httpGet:
               path: /actuator/health/readiness
-              port: http
+              port: management
             periodSeconds: 10
           resources:
             requests:

@@ -61,10 +61,14 @@ docker run --rm -v "$PWD:/src" -w /src/simulator/ui node:22-alpine sh -c 'npm ci
 rm -rf simulator/api/src/main/resources/static/simulator
 cp -r simulator/ui/dist simulator/api/src/main/resources/static/simulator
 mvn -pl simulator/api -am package
-java -jar simulator/api/target/sim-api-0.1.0.jar
+java -jar simulator/api/target/sim-api-*.jar --server.port=8082 --management.server.port=8083
 ```
 
-`npm run dev` serves the UI with Vite, proxying `/api/simulator` to `sim-api` on `localhost:8081` and the rest of `/api` to `voters-api` on `localhost:8080`, or `SIM_API` and `VOTERS_API`, see `ui/vite.config.js`.
+Next to `voters-api`, which uses ports 8080 and 8081, run `sim-api` on other ports, as above. `npm run dev` serves the UI with Vite, proxying `/api/simulator` to `sim-api` on `localhost:8082` and the rest of `/api` to `voters-api` on `localhost:8080`, or `SIM_API` and `VOTERS_API`, see `ui/vite.config.js`.
+
+### Health checks and metrics
+
+The health checks and metrics are on the management port, `MANAGEMENT_PORT`, default 8081, which the Service and ingress don't expose: `/actuator/health/liveness` and `/actuator/health/readiness`, the pod's probes, and `/actuator/prometheus`, which the cluster's collector scrapes, from the pod's `prometheus.io` annotations. As well as the HTTP server's and client's requests, the JVM's and the database pool's metrics, it serves the virtual clock's: `sim_clock_time_seconds`, the simulated time, `sim_clock_rate`, `sim_clock_effective_rate`, `sim_clock_paused` and `sim_clock_lag_days`.
 
 The image:
 

@@ -1,5 +1,6 @@
 package dae.pc.voters.security;
 
+import dae.pc.voters.metrics.VotersMetrics;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -7,6 +8,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import java.time.Duration;
 import java.util.Map;
 
 /**
@@ -22,10 +24,13 @@ public class UserSync {
 
     private final JdbcTemplate jdbc;
     private final int rounds;
+    private final VotersMetrics metrics;
 
-    public UserSync(JdbcTemplate jdbc, @Value("${voters.security.initial-password-rounds:4}") int rounds) {
+    public UserSync(JdbcTemplate jdbc, @Value("${voters.security.initial-password-rounds:4}") int rounds,
+                    VotersMetrics metrics) {
         this.jdbc = jdbc;
         this.rounds = rounds;
+        this.metrics = metrics;
     }
 
     /**
@@ -39,11 +44,19 @@ public class UserSync {
 
     @Scheduled(cron = "${voters.security.user-sync-cron:0 30 2 * * *}")
     public void syncAll() {
+        long start = System.nanoTime();
         try {
             Map<String, Object> result = jdbc.queryForMap("SELECT added, removed FROM sync_citizen_users(?)", rounds);
             log.info("Synced the citizens' users, added {} and removed {}", result.get("added"), result.get("removed"));
+            metrics.userSync(Duration.ofNanos(System.nanoTime() - start), count(result.get("added")),
+                    count(result.get("removed")), false);
         } catch (RuntimeException e) {
             log.error("Can't sync the citizens' users", e);
+            metrics.userSync(Duration.ofNanos(System.nanoTime() - start), 0, 0, true);
         }
+    }
+
+    private static long count(Object value) {
+        return value instanceof Number n ? n.longValue() : 0;
     }
 }
