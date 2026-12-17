@@ -30,7 +30,7 @@ output "db_security_group_id" {
 output "vpc_id" {
   description = "The ID of the VPC where the database is located."
   value       = data.terraform_remote_state.vpc.outputs.vpc_id
-} 
+}
 output "db_host" {
   description = "The database's host name"
   value       = module.database.db_instance_address

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 
 # Works out what a change affects, for the CI and CD workflows in .github/workflows. Prints name=value lines, for
-# $GITHUB_OUTPUT: java, go, ui, db, deploy, workflows (true or false, which checks to run), version_changed (true if
-# voters-api's version in voters-api/pom.xml, every image's tag, differs from the base's) and images (a comma
+# $GITHUB_OUTPUT: java, go, ui, db, deploy, infra, workflows (true or false, which checks to run), version_changed
+# (true if voters-api's version in voters-api/pom.xml, every image's tag, differs from the base's) and images (a comma
 # separated list of the images to build, e.g. voters-api,voters-sim-api, empty if none).
 # Usage: bin/ci-changes.sh <base commit> [<head commit>]
 # Version: 1.1
@@ -36,6 +36,7 @@ go="$(changed '^go/')"
 ui="$(changed '^(simulator/ui/|voters-api/src/main/resources/static/|tests/ui/)')"
 db="$(changed '^(db/|bin/|voters-cli/|tests/bin/)')"
 deploy="$(changed '^(deploy/|bin/check-deploy\.sh)')"
+infra="$(changed '^(infra/aws/|bin/check-infra\.sh)')"
 workflows="$(changed '^(\.github/(workflows/|actionlint\.yaml)|bin/ci-runs-on)')"
 
 # A new version rebuilds every image, as the tag is the version
@@ -70,6 +71,7 @@ echo "go=${go}"
 echo "ui=${ui}"
 echo "db=${db}"
 echo "deploy=${deploy}"
+echo "infra=${infra}"
 echo "workflows=${workflows}"
 echo "version_changed=${version_changed}"
 echo "images=${list}"

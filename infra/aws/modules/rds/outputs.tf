@@ -17,7 +17,7 @@ output "db_password" {
   description = "The password for the master user."
   value       = var.db_password
   sensitive   = true
-} 
+}
 output "db_instance_address" {
   description = "The host name of the database instance."
   value       = aws_db_instance.default.address

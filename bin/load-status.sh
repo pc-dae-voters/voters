@@ -65,11 +65,10 @@ fi
 
 echo
 echo "=== The data load on the manager VM, the voters-load unit, see bin/setup-aws.sh ==="
-if [[ ! -s "${IP_FILE}" || ! -s "${KEY_FILE}" ]]; then
-    kubectl get secret voters-mgr-vm-outputs -n flux-system -o jsonpath='{.data.public_ip}' | base64 -d > "${IP_FILE}" || true
-    ( umask 077; kubectl get secret voters-mgr-vm-outputs -n flux-system -o jsonpath='{.data.private_key}' | base64 -d > "${KEY_FILE}" ) || true
-fi
-if [[ ! -s "${IP_FILE}" || ! -s "${KEY_FILE}" ]]; then
+# The IP address can change, read it again from the voters-mgr-vm-outputs secret
+# shellcheck source=bin/mgr-vm-details.sh
+source "$(dirname "${BASH_SOURCE[0]}")/mgr-vm-details.sh"
+if ! mgr_vm_details "${IP_FILE}" "${KEY_FILE}"; then
     echo "The manager VM's details aren't in the voters-mgr-vm-outputs secret yet, the voters-mgr-vm Terraform object isn't ready"
     exit 1
 fi

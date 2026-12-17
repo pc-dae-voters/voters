@@ -96,7 +96,7 @@ data "cloudinit_config" "manager" {
 
   part {
     content_type = "text/x-shellscript"
-    content      = templatefile("${path.module}/cloud-init.sh", {
+    content = templatefile("${path.module}/cloud-init.sh", {
       db_host     = data.terraform_remote_state.db.outputs.db_host
       db_name     = data.terraform_remote_state.db.outputs.db_name
       db_username = data.terraform_remote_state.db.outputs.db_username
@@ -116,6 +116,9 @@ resource "aws_instance" "manager" {
   vpc_security_group_ids = [aws_security_group.manager.id]
   key_name               = aws_key_pair.manager_key_pair.key_name
   user_data_base64       = data.cloudinit_config.manager.rendered
+  # A change to the user data, e.g. cloud_init_version, replaces the instance, so cloud-init runs again, rather than
+  # stopping it and starting it again with the new user data, which cloud-init doesn't run
+  user_data_replace_on_change = true
 
   root_block_device {
     volume_size = var.root_volume_size
@@ -125,12 +128,20 @@ resource "aws_instance" "manager" {
   tags = {
     Name = "voters-manager"
   }
+
+  # Amazon publishes a new Amazon Linux 2023 AMI every few weeks, and a new AMI replaces the instance, which
+  # tofu-controller applies within its interval, 30 minutes, stopping a data load the instance is running and giving it
+  # a new public IP address. So a new AMI is only used when the instance is replaced for another reason, e.g. a new
+  # cloud_init_version
+  lifecycle {
+    ignore_changes = [ami]
+  }
 }
 
 # Attach the data volume to the instance
 resource "aws_volume_attachment" "data" {
-  device_name = "/dev/xvdf"
-  volume_id   = data.terraform_remote_state.data_volume.outputs.volume_id
-  instance_id = aws_instance.manager.id
+  device_name  = "/dev/xvdf"
+  volume_id    = data.terraform_remote_state.data_volume.outputs.volume_id
+  instance_id  = aws_instance.manager.id
   force_detach = true
 } 
