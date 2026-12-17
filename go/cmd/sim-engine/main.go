@@ -77,6 +77,11 @@ func serve(listen string, mux *http.ServeMux, log *slog.Logger) func() {
 
 func runManager(ctx context.Context, listen string, interval time.Duration, workerSet string, log *slog.Logger) error {
 	status := health.New("sim_manager", time.Minute)
+	errorsTotal := status.Counter("errors_total", "Ticks that failed").WithLabelValues()
+	leader := status.Gauge("leader", "1 if this replica holds the lock and runs the simulation, otherwise 0").WithLabelValues()
+	lagDays := status.Gauge("lag_days", "Simulated days the workers' daily tasks are behind the virtual clock").WithLabelValues()
+	workers := status.Gauge("workers", "The workers the manager has chosen").WithLabelValues()
+	tickSeconds := status.Histogram("tick_seconds", "How long a tick took").WithLabelValues()
 	pool, err := db.Open(ctx, 4, 10*time.Minute)
 	if err != nil {
 		return err
@@ -120,18 +125,21 @@ func runManager(ctx context.Context, listen string, interval time.Duration, work
 			held = nil
 		}
 		m.SetLeader(held != nil)
-		status.Set("leader", map[bool]float64{true: 1, false: 0}[held != nil])
+		leader.Set(health.Bool(held != nil))
+		start := time.Now()
 		if held == nil {
 			status.Tick()
 		} else if err := m.Tick(ctx); err != nil {
+			tickSeconds.Observe(time.Since(start).Seconds())
 			log.Error("tick", "error", err)
-			status.Add("errors_total", 1)
+			errorsTotal.Inc()
 			// Processing stopped on failed tasks is shown in the status, the manager itself is healthy
 			status.Tick()
 		} else {
+			tickSeconds.Observe(time.Since(start).Seconds())
 			st := m.Status()
-			status.Set("lag_days", float64(st.LagDays))
-			status.Set("workers", float64(st.Workers))
+			lagDays.Set(float64(st.LagDays))
+			workers.Set(float64(st.Workers))
 			status.Tick()
 		}
 		select {
@@ -156,6 +164,16 @@ func runWorker(ctx context.Context, listen string, interval time.Duration, shard
 	}
 	log = log.With("shard", shard)
 	status := health.New("sim_worker", 5*time.Minute)
+	errorsTotal := status.Counter("errors_total", "Ticks that failed").WithLabelValues()
+	tasks := status.Counter("tasks_total", "Daily tasks completed").WithLabelValues()
+	events := status.Counter("events_total", "The population's events in completed daily tasks, by event, e.g. births",
+		"event")
+	votes := status.Counter("votes_total", "Simulated ballots cast").WithLabelValues()
+	assigned := status.Gauge("assigned", "1 if the worker has a range of constituencies, otherwise 0").WithLabelValues()
+	taskSeconds := status.Histogram("task_seconds", "How long a tick with a daily task or voting took").WithLabelValues()
+	calls := votersapi.NewCalls(status.Registry(), status.Prefix())
+	apiVotes := status.Counter("api_votes_total", "Ballots through the voters API, by outcome: cast, skipped or failed",
+		"outcome")
 	pool, err := db.Open(ctx, 4, 10*time.Minute)
 	if err != nil {
 		return err
@@ -170,25 +188,29 @@ func runWorker(ctx context.Context, listen string, interval time.Duration, shard
 	if votersAPI != "" {
 		api = votersapi.New(votersAPI, 64)
 	}
-	w := &worker.Worker{Pool: pool, Log: log, Shard: shard, Steps: steps(pool, log, api, status.Add),
-		Vote: voter(pool, log, api, status.Add)}
+	w := &worker.Worker{Pool: pool, Log: log, Shard: shard, Steps: steps(pool, log, api, calls),
+		Vote: voter(pool, log, api, calls, apiVotes)}
 	// Idle workers look for the next day's task four times a tick, so catching up isn't held back
 	ticker := time.NewTicker(max(interval/4, 50*time.Millisecond))
 	defer ticker.Stop()
 	for {
+		start := time.Now()
 		res, err := w.Tick(ctx)
+		if res.Task != nil || res.Votes > 0 {
+			taskSeconds.Observe(time.Since(start).Seconds())
+		}
 		if err != nil {
 			log.Error("tick", "error", err)
-			status.Add("errors_total", 1)
+			errorsTotal.Inc()
 		}
 		if res.Task != nil && err == nil {
-			status.Add("tasks_total", 1)
+			tasks.Inc()
 			for k, v := range res.Counts {
-				status.Add("events_"+k+"_total", float64(v))
+				events.WithLabelValues(k).Add(float64(v))
 			}
 		}
-		status.Add("votes_total", float64(res.Votes))
-		status.Set("assigned", map[bool]float64{true: 1, false: 0}[res.Assigned])
+		votes.Add(float64(res.Votes))
+		assigned.Set(health.Bool(res.Assigned))
 		status.Tick()
 		// Straight on to the next task while catching up
 		if res.Task != nil && err == nil {

@@ -66,6 +66,11 @@ spec:
       app: sim-manager
   template:
     metadata:
+      # The cluster's collector scrapes the metrics, see go/internal/health
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        prometheus.io/path: /metrics
       labels:
         app: sim-manager
     spec:
@@ -157,6 +162,11 @@ spec:
       app: sim-worker
   template:
     metadata:
+      # The cluster's collector scrapes the metrics, see go/internal/health
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        prometheus.io/path: /metrics
       labels:
         app: sim-worker
     spec:

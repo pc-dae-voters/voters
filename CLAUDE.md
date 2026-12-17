@@ -35,7 +35,7 @@ mvn clean test jacoco:report   # tests with coverage
 ./bin/build-run.sh          # sources infra/aws/db/db-env.sh, builds, runs against RDS
 ```
 Unit tests are in `voters-api/src/test` (access control logic, JUnit 5 + AssertJ + Mockito); there are no database integration tests.
-API runs on `http://localhost:8080`; Swagger UI at `/swagger-ui.html`, OpenAPI spec at `/v3/api-docs`, health at `/actuator/health`.
+API runs on `http://localhost:8080`; Swagger UI at `/swagger-ui.html`, OpenAPI spec at `/v3/api-docs`. Health and metrics, `/actuator/health` and `/actuator/prometheus`, are on the management port, 8081, for both Spring apps, which no Service or ingress exposes; the Go binaries serve `/metrics` on 8080. The pods' `prometheus.io` annotations say where the cluster's collector scrapes them, and `bin/check-deploy.sh` checks them. Metric labels must only have a few values, never a citizen's, user's, constituency's or election's id.
 
 ### Go election manager and simulation engine (go/, Go 1.25, pgx v5)
 ```bash

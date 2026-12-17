@@ -1,28 +1,50 @@
-// Package health serves /healthz, /readyz and a few Prometheus metrics in the text format, without dependencies.
+// Package health serves /healthz, /readyz and the process's Prometheus metrics, with prometheus/client_golang, for
+// the cluster's collector to scrape from /metrics, see the pods' prometheus.io annotations in deploy/.
 package health
 
 import (
 	"fmt"
 	"net/http"
-	"sort"
 	"sync"
 	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/collectors"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
-// Server tracks liveness, from the time of the last successful loop, and named counters and gauges.
+// Server tracks liveness, from the time of the last successful loop, and holds the process's metrics, named
+// <prefix>_<name>, with the Go runtime's and the process's.
 type Server struct {
 	mu       sync.Mutex
 	lastTick time.Time
 	stale    time.Duration
-	counters map[string]float64
-	gauges   map[string]float64
 	prefix   string
+	registry *prometheus.Registry
 }
 
 // New is a server that reports unhealthy if Tick hasn't been called for the stale duration.
 func New(prefix string, stale time.Duration) *Server {
-	return &Server{prefix: prefix, stale: stale, lastTick: time.Now(), counters: map[string]float64{},
-		gauges: map[string]float64{}}
+	s := &Server{prefix: prefix, stale: stale, lastTick: time.Now(), registry: prometheus.NewRegistry()}
+	s.registry.MustRegister(collectors.NewGoCollector(),
+		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
+		prometheus.NewGaugeFunc(prometheus.GaugeOpts{Name: prefix + "_last_tick_seconds",
+			Help: "When the main loop last completed, in seconds since the epoch"}, func() float64 {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			return float64(s.lastTick.Unix())
+		}))
+	return s
+}
+
+// Registry is where the server's metrics are registered, e.g. for votersapi.NewCalls.
+func (s *Server) Registry() prometheus.Registerer {
+	return s.registry
+}
+
+// Prefix is the metrics' names' prefix, e.g. sim_worker.
+func (s *Server) Prefix() string {
+	return s.prefix
 }
 
 // Tick records a successful loop.
@@ -32,18 +54,34 @@ func (s *Server) Tick() {
 	s.lastTick = time.Now()
 }
 
-// Add increments a counter.
-func (s *Server) Add(name string, value float64) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.counters[name] += value
+// Counter registers the counter <prefix>_<name>, with the labels given.
+func (s *Server) Counter(name, help string, labels ...string) *prometheus.CounterVec {
+	c := prometheus.NewCounterVec(prometheus.CounterOpts{Name: s.prefix + "_" + name, Help: help}, labels)
+	s.registry.MustRegister(c)
+	return c
 }
 
-// Set sets a gauge.
-func (s *Server) Set(name string, value float64) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.gauges[name] = value
+// Gauge registers the gauge <prefix>_<name>, with the labels given.
+func (s *Server) Gauge(name, help string, labels ...string) *prometheus.GaugeVec {
+	g := prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: s.prefix + "_" + name, Help: help}, labels)
+	s.registry.MustRegister(g)
+	return g
+}
+
+// Histogram registers the histogram <prefix>_<name>, in seconds, with the default buckets, 5ms to 10s, and the labels
+// given.
+func (s *Server) Histogram(name, help string, labels ...string) *prometheus.HistogramVec {
+	h := prometheus.NewHistogramVec(prometheus.HistogramOpts{Name: s.prefix + "_" + name, Help: help}, labels)
+	s.registry.MustRegister(h)
+	return h
+}
+
+// Bool is a gauge's value for a flag, 1 or 0.
+func Bool(b bool) float64 {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 func (s *Server) healthy() bool {
@@ -64,23 +102,6 @@ func (s *Server) Handler() http.Handler {
 	}
 	mux.HandleFunc("/healthz", status)
 	mux.HandleFunc("/readyz", status)
-	mux.HandleFunc("/metrics", func(w http.ResponseWriter, _ *http.Request) {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		w.Header().Set("Content-Type", "text/plain; version=0.0.4")
-		write := func(kind string, values map[string]float64) {
-			names := make([]string, 0, len(values))
-			for name := range values {
-				names = append(names, name)
-			}
-			sort.Strings(names)
-			for _, name := range names {
-				fmt.Fprintf(w, "# TYPE %s_%s %s\n%s_%s %g\n", s.prefix, name, kind, s.prefix, name, values[name])
-			}
-		}
-		write("counter", s.counters)
-		write("gauge", s.gauges)
-		fmt.Fprintf(w, "# TYPE %s_last_tick_seconds gauge\n%s_last_tick_seconds %d\n", s.prefix, s.prefix, s.lastTick.Unix())
-	})
+	mux.Handle("/metrics", promhttp.HandlerFor(s.registry, promhttp.HandlerOpts{Registry: s.registry}))
 	return mux
 }

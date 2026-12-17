@@ -3,6 +3,8 @@ package dae.pc.voters.service;
 import dae.pc.voters.config.SimClock;
 import dae.pc.voters.dto.BallotDto;
 import dae.pc.voters.dto.CandidateDto;
+import dae.pc.voters.metrics.VotersMetrics;
+import dae.pc.voters.metrics.VotersMetrics.VoteRefused;
 import dae.pc.voters.security.VoterPrincipal;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.access.AccessDeniedException;
@@ -28,9 +30,11 @@ public class BallotService {
     private final JdbcTemplate jdbc;
     private final ElectionData electionData;
     private final SimClock clock;
+    private final VotersMetrics metrics;
 
-    public BallotService(JdbcTemplate jdbc, ElectionData electionData, SimClock clock) {
+    public BallotService(JdbcTemplate jdbc, ElectionData electionData, SimClock clock, VotersMetrics metrics) {
         this.jdbc = jdbc;
+        this.metrics = metrics;
         this.electionData = electionData;
         this.clock = clock;
     }
@@ -100,25 +104,30 @@ public class BallotService {
         LocalDate date = ((Date) e.get("election_date")).toLocalDate();
         if (!"OPEN".equals(e.get("status")) || !pollsOpen(date, ((java.sql.Time) e.get("polls_open")).toLocalTime(),
                 ((java.sql.Time) e.get("polls_close")).toLocalTime())) {
+            metrics.voteRefused(VoteRefused.POLLS_CLOSED);
             throw new ConflictException("The polls aren't open, they're open from " + e.get("polls_open") + " to "
                     + e.get("polls_close") + " on " + date);
         }
         Integer inContest = jdbc.queryForObject("SELECT count(*) FROM candidates WHERE id = ? AND contest_id = ?",
                 Integer.class, candidateId, contestId);
         if (inContest == null || inContest == 0) {
+            metrics.voteRefused(VoteRefused.NOT_A_CANDIDATE);
             throw new BadRequestException("Candidate " + candidateId + " isn't standing in contest " + contestId);
         }
         Long voterId = electionData.electorIn(citizenId, ((Number) e.get("constituency_id")).intValue(), date);
         if (voterId == null) {
+            metrics.voteRefused(VoteRefused.NOT_ELIGIBLE);
             throw new AccessDeniedException("You can't vote in this contest, you must be a British or naturalised "
                     + "citizen, at least 18 and registered at an address in the constituency");
         }
         int inserted = jdbc.update("INSERT INTO ballot_papers (contest_id, voter_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
                 contestId, voterId);
         if (inserted == 0) {
+            metrics.voteRefused(VoteRefused.ALREADY_VOTED);
             throw new ConflictException("You've already voted in this contest");
         }
         jdbc.update("INSERT INTO votes (contest_id, candidate_id) VALUES (?, ?)", contestId, candidateId);
+        metrics.voteCast();
         return toDto(contestId, voterId);
     }
 

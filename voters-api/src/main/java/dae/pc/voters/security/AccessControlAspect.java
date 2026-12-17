@@ -1,5 +1,6 @@
 package dae.pc.voters.security;
 
+import dae.pc.voters.metrics.VotersMetrics;
 import dae.pc.voters.service.CrudService;
 import dae.pc.voters.service.NotFoundException;
 import org.aspectj.lang.ProceedingJoinPoint;
@@ -23,6 +24,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  *   <li>methods annotated with AccessChecked, e.g. recording a death, as update, or as get for reads</li>
  * </ul>
  * Changes are checked in the service's transaction, after they're made, and rolled back if they're not allowed.
+ * Refusals, 403 Forbidden, and the changes made are counted in VotersMetrics.
  */
 @Aspect
 @Component
@@ -30,9 +32,12 @@ public class AccessControlAspect {
 
     private final AccessControl accessControl;
     private final TransactionTemplate transaction;
+    private final VotersMetrics metrics;
 
-    public AccessControlAspect(AccessControl accessControl, PlatformTransactionManager transactionManager) {
+    public AccessControlAspect(AccessControl accessControl, PlatformTransactionManager transactionManager,
+                               VotersMetrics metrics) {
         this.accessControl = accessControl;
+        this.metrics = metrics;
         this.transaction = new TransactionTemplate(transactionManager);
     }
 
@@ -40,25 +45,32 @@ public class AccessControlAspect {
     public Object list(ProceedingJoinPoint call, CrudService<?, ?, ?> service) throws Throwable {
         VoterPrincipal user = AccessControl.requireUser();
         Object[] args = call.getArgs();
-        args[2] = readRestriction(user, service, service.getResource());
+        args[2] = counted(service.getResource(), Operation.READ, () -> readRestriction(user, service, service.getResource()));
         return call.proceed(args);
     }
 
     @Around("execution(public * dae.pc.voters.service.CrudService+.get(..)) && target(service) && args(id)")
     public Object get(ProceedingJoinPoint call, CrudService<?, ?, ?> service, Object id) throws Throwable {
-        check(AccessControl.requireUser(), service, service.getResource(), id, Operation.READ);
-        return call.proceed();
+        return counted(service.getResource(), Operation.READ, () -> {
+            check(AccessControl.requireUser(), service, service.getResource(), id, Operation.READ);
+            return call.proceed();
+        });
     }
 
     @Around("execution(public * dae.pc.voters.service.CrudService+.create(..)) && target(service)")
     public Object create(ProceedingJoinPoint call, CrudService<?, ?, ?> service) throws Throwable {
-        VoterPrincipal user = AccessControl.requireUser();
-        require(user, service, service.getResource(), Operation.CREATE);
-        return inTransaction(() -> {
-            Object created = call.proceed();
-            checkResult(user, service, service.getResource(), idOf(service, created), Operation.CREATE);
-            return created;
+        String resource = service.getResource();
+        Object created = counted(resource, Operation.CREATE, () -> {
+            VoterPrincipal user = AccessControl.requireUser();
+            require(user, service, resource, Operation.CREATE);
+            return inTransaction(() -> {
+                Object result = call.proceed();
+                checkResult(user, service, resource, idOf(service, result), Operation.CREATE);
+                return result;
+            });
         });
+        metrics.recordChanged(resource, Operation.CREATE);
+        return created;
     }
 
     @Around("execution(public * dae.pc.voters.service.CrudService+.update(..)) && target(service) && args(id, ..)")
@@ -68,40 +80,72 @@ public class AccessControlAspect {
 
     @Around("execution(public * dae.pc.voters.service.CrudService+.delete(..)) && target(service) && args(id)")
     public Object delete(ProceedingJoinPoint call, CrudService<?, ?, ?> service, Object id) throws Throwable {
-        check(AccessControl.requireUser(), service, service.getResource(), id, Operation.DELETE);
-        return call.proceed();
+        Object result = counted(service.getResource(), Operation.DELETE, () -> {
+            check(AccessControl.requireUser(), service, service.getResource(), id, Operation.DELETE);
+            return call.proceed();
+        });
+        metrics.recordChanged(service.getResource(), Operation.DELETE);
+        return result;
     }
 
     @Around("@annotation(checked) && target(service)")
     public Object checked(ProceedingJoinPoint call, AccessChecked checked, CrudService<?, ?, ?> service) throws Throwable {
         String resource = checked.resource().isEmpty() ? service.getResource() : checked.resource();
         if (checked.byResult()) {
-            VoterPrincipal user = AccessControl.requireUser();
-            require(user, service, resource, checked.operation());
-            Object result = call.proceed();
-            Object id = idOf(service, result);
-            if (!exists(user, service, resource, id, checked.operation())) {
-                throw new NotFoundException(service.getResourceName(), id);
+            Object done = counted(resource, checked.operation(), () -> {
+                VoterPrincipal user = AccessControl.requireUser();
+                require(user, service, resource, checked.operation());
+                Object result = call.proceed();
+                Object id = idOf(service, result);
+                if (!exists(user, service, resource, id, checked.operation())) {
+                    throw new NotFoundException(service.getResourceName(), id);
+                }
+                return result;
+            });
+            if (checked.operation() != Operation.READ) {
+                metrics.recordChanged(resource, checked.operation());
             }
-            return result;
+            return done;
         }
         Object id = call.getArgs()[0];
         if (checked.operation() == Operation.READ) {
-            check(AccessControl.requireUser(), service, resource, id, Operation.READ);
-            return call.proceed();
+            return counted(resource, Operation.READ, () -> {
+                check(AccessControl.requireUser(), service, resource, id, Operation.READ);
+                return call.proceed();
+            });
         }
         return change(call, service, resource, id, checked.operation());
     }
 
     private Object change(ProceedingJoinPoint call, CrudService<?, ?, ?> service, String resource, Object id,
                           Operation operation) throws Throwable {
-        VoterPrincipal user = AccessControl.requireUser();
-        check(user, service, resource, id, operation);
-        return inTransaction(() -> {
-            Object changed = call.proceed();
-            checkResult(user, service, resource, id, operation);
-            return changed;
+        Object changed = counted(resource, operation, () -> {
+            VoterPrincipal user = AccessControl.requireUser();
+            check(user, service, resource, id, operation);
+            return inTransaction(() -> {
+                Object result = call.proceed();
+                checkResult(user, service, resource, id, operation);
+                return result;
+            });
         });
+        metrics.recordChanged(resource, operation);
+        return changed;
+    }
+
+    /**
+     * Runs the call, counting it in voters_access_denied_total if it's refused, 403 Forbidden.
+     */
+    private <T> T counted(String resource, Operation operation, Body<T> call) throws Throwable {
+        try {
+            return call.run();
+        } catch (AccessDeniedException e) {
+            metrics.accessDenied(resource, operation);
+            throw e;
+        }
+    }
+
+    private interface Body<T> {
+        T run() throws Throwable;
     }
 
     /**

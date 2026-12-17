@@ -13,7 +13,7 @@ export default defineConfig({
   server: {
     fs: { allow: ['.', votersStatic] },
     proxy: {
-      '/api/simulator': process.env.SIM_API || 'http://localhost:8081',
+      '/api/simulator': process.env.SIM_API || 'http://localhost:8082',
       '/api': process.env.VOTERS_API || 'http://localhost:8080',
     },
   },

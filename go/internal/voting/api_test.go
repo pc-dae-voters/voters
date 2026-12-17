@@ -12,6 +12,8 @@ import (
 	"testing"
 
 	"github.com/pc-dae-voters/voters/go/internal/votersapi"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 )
 
 func TestShare(t *testing.T) {
@@ -86,10 +88,8 @@ func TestCastAPI(t *testing.T) {
 	f := &fakeAPI{votes: map[string]int{}}
 	srv := httptest.NewServer(f)
 	defer srv.Close()
-	metrics := map[string]float64{}
-	var mu sync.Mutex
-	v := &Voter{Log: slog.New(slog.DiscardHandler), API: votersapi.New(srv.URL, 4),
-		Metric: func(name string, value float64) { mu.Lock(); metrics[name] += value; mu.Unlock() }}
+	calls := votersapi.NewCalls(prometheus.NewRegistry(), "test")
+	v := &Voter{Log: slog.New(slog.DiscardHandler), API: votersapi.New(srv.URL, 4), Calls: calls}
 	want := map[int]outcome{1: cast, 2: skipped, 3: skipped, 4: failed, 5: skipped}
 	for citizen, w := range want {
 		got, err := v.castAPI(context.Background(), apiBallot{contest: openContest{id: 7}, citizenID: citizen, candidate: 70})
@@ -103,7 +103,10 @@ func TestCastAPI(t *testing.T) {
 	if !reflect.DeepEqual(f.votes, map[string]int{"Bearer 1": 70}) {
 		t.Errorf("votes %v", f.votes)
 	}
-	if metrics["api_login_requests_total"] != 5 || metrics["api_login_errors_total"] != 1 || metrics["api_vote_errors_total"] != 2 {
-		t.Errorf("metrics %v", metrics)
+	logins := testutil.ToFloat64(calls.Requests.WithLabelValues("login"))
+	loginErrors := testutil.ToFloat64(calls.Errors.WithLabelValues("login"))
+	voteErrors := testutil.ToFloat64(calls.Errors.WithLabelValues("vote"))
+	if logins != 5 || loginErrors != 1 || voteErrors != 2 {
+		t.Errorf("login requests %g, login errors %g, vote errors %g", logins, loginErrors, voteErrors)
 	}
 }

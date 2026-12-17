@@ -27,6 +27,7 @@ import (
 	"github.com/pc-dae-voters/voters/go/internal/forecast"
 	"github.com/pc-dae-voters/voters/go/internal/simconfig"
 	"github.com/pc-dae-voters/voters/go/internal/votersapi"
+	"github.com/prometheus/client_golang/prometheus"
 )
 
 // MaxBatch is the most ballots cast in a contest in one tick, so a tick stays short when the clock jumps.
@@ -90,8 +91,10 @@ type Voter struct {
 	Log  *slog.Logger
 	// API is the voters API, nil if the worker hasn't its address
 	API *votersapi.Client
-	// Metric adds to a counter, e.g. the worker's /metrics
-	Metric func(name string, value float64)
+	// Calls records the calls to the voters API, nil records nothing
+	Calls *votersapi.Calls
+	// Votes counts the ballots cast through the voters API, by outcome: cast, skipped or failed, nil counts nothing
+	Votes *prometheus.CounterVec
 
 	mu        sync.Mutex
 	elections map[int]*election

@@ -15,11 +15,13 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/pc-dae-voters/voters/go/internal/db"
 	"github.com/pc-dae-voters/voters/go/internal/elections"
 	"github.com/pc-dae-voters/voters/go/internal/health"
 	"github.com/pc-dae-voters/voters/go/internal/lock"
 	"github.com/pc-dae-voters/voters/go/internal/vacancies"
+	"github.com/prometheus/client_golang/prometheus"
 )
 
 var version = "dev"
@@ -55,8 +57,9 @@ func run(listen string, interval time.Duration, log *slog.Logger) error {
 	defer pool.Close()
 	log.Info("election manager started", "version", version)
 
+	m := newMetrics(status)
 	electionManager := &elections.Manager{Pool: pool, Log: log,
-		Changed: func(to string) { status.Add("status_changes_total", 1) }}
+		Changed: func(to string) { m.statusChanges.WithLabelValues(to).Inc() }}
 	vacancyManager := &vacancies.Manager{Pool: pool, Log: log}
 	var held *lock.Lock
 	defer func() {
@@ -79,13 +82,14 @@ func run(listen string, interval time.Duration, log *slog.Logger) error {
 			log.Warn("lost the advisory lock's connection", "error", err)
 			held = nil
 		}
-		status.Set("leader", map[bool]float64{true: 1, false: 0}[held != nil])
+		m.leader.Set(health.Bool(held != nil))
 		if held == nil {
-			// Waiting for the other replica, still healthy
+			// Waiting for the other replica, still healthy, the leader reports the elections
+			m.elections.Reset()
 			status.Tick()
-		} else if err := tick(ctx, electionManager, vacancyManager, status); err != nil {
+		} else if err := tick(ctx, pool, electionManager, vacancyManager, m); err != nil {
 			log.Error("tick", "error", err)
-			status.Add("errors_total", 1)
+			m.errors.Inc()
 		} else {
 			status.Tick()
 		}
@@ -98,13 +102,65 @@ func run(listen string, interval time.Duration, log *slog.Logger) error {
 	}
 }
 
-func tick(ctx context.Context, e *elections.Manager, v *vacancies.Manager, status *health.Server) error {
+// metrics are the election manager's, election_manager_<name>.
+type metrics struct {
+	statusChanges     *prometheus.CounterVec
+	errors, vacancies prometheus.Counter
+	byElections       prometheus.Counter
+	leader            prometheus.Gauge
+	elections         *prometheus.GaugeVec
+	tickSeconds       prometheus.Observer
+}
+
+func newMetrics(s *health.Server) *metrics {
+	return &metrics{
+		statusChanges: s.Counter("status_changes_total", "Elections moved to a new status, by the new status", "status"),
+		errors:        s.Counter("errors_total", "Ticks that failed").WithLabelValues(),
+		vacancies:     s.Counter("vacancies_total", "Sitting members' deaths recorded as vacancies").WithLabelValues(),
+		byElections:   s.Counter("by_elections_total", "By-elections called").WithLabelValues(),
+		leader:        s.Gauge("leader", "1 if this replica holds the lock and runs the elections, otherwise 0").WithLabelValues(),
+		elections:     s.Gauge("elections", "Elections, by status", "status"),
+		tickSeconds:   s.Histogram("tick_seconds", "How long a tick took").WithLabelValues(),
+	}
+}
+
+func tick(ctx context.Context, pool *pgxpool.Pool, e *elections.Manager, v *vacancies.Manager, m *metrics) error {
+	start := time.Now()
+	defer func() { m.tickSeconds.Observe(time.Since(start).Seconds()) }()
 	deaths, byElections, err := v.Tick(ctx)
 	if err != nil {
 		return err
 	}
-	status.Add("vacancies_total", float64(deaths))
-	status.Add("by_elections_total", float64(byElections))
-	_, err = e.Tick(ctx)
-	return err
+	m.vacancies.Add(float64(deaths))
+	m.byElections.Add(float64(byElections))
+	if _, err = e.Tick(ctx); err != nil {
+		return err
+	}
+	return countElections(ctx, pool, m.elections)
+}
+
+// countElections sets the gauge to the number of elections in each status, dropping the statuses no election has.
+func countElections(ctx context.Context, pool *pgxpool.Pool, gauge *prometheus.GaugeVec) error {
+	rows, err := pool.Query(ctx, `SELECT status, count(*) FROM elections GROUP BY status`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	counts := map[string]int64{}
+	for rows.Next() {
+		var status string
+		var n int64
+		if err := rows.Scan(&status, &n); err != nil {
+			return err
+		}
+		counts[status] = n
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	gauge.Reset()
+	for status, n := range counts {
+		gauge.WithLabelValues(status).Set(float64(n))
+	}
+	return nil
 }

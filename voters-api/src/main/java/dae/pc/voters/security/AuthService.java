@@ -3,6 +3,7 @@ package dae.pc.voters.security;
 import dae.pc.voters.dto.CurrentUserDto;
 import dae.pc.voters.dto.TokenDto;
 import dae.pc.voters.entity.User;
+import dae.pc.voters.metrics.VotersMetrics;
 import dae.pc.voters.repository.UserRepository;
 import dae.pc.voters.service.BadRequestException;
 import dae.pc.voters.service.Names;
@@ -27,18 +28,20 @@ public class AuthService {
     private final TokenAuthenticationConverter converter;
     private final AccessControl accessControl;
     private final AdminBootstrap adminBootstrap;
+    private final VotersMetrics metrics;
     // Compared with when the username doesn't exist, so signing in takes as long as for a wrong password
     private final String unknownUserHash;
 
     public AuthService(UserRepository userRepository, PasswordEncoder passwordEncoder, TokenService tokenService,
                        TokenAuthenticationConverter converter, AccessControl accessControl,
-                       AdminBootstrap adminBootstrap) {
+                       AdminBootstrap adminBootstrap, VotersMetrics metrics) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.tokenService = tokenService;
         this.converter = converter;
         this.accessControl = accessControl;
         this.adminBootstrap = adminBootstrap;
+        this.metrics = metrics;
         this.unknownUserHash = passwordEncoder.encode(UUID.randomUUID().toString());
     }
 
@@ -50,11 +53,14 @@ public class AuthService {
         User user = userRepository.findByUsername(username.trim()).orElse(null);
         if (user == null) {
             passwordEncoder.matches(password, unknownUserHash);
+            metrics.login(VotersMetrics.Login.UNKNOWN_USER);
             throw new BadCredentialsException("The username or password is wrong");
         }
         if (!passwordEncoder.matches(password, user.getPassword())) {
+            metrics.login(VotersMetrics.Login.BAD_PASSWORD);
             throw new BadCredentialsException("The username or password is wrong");
         }
+        metrics.login(VotersMetrics.Login.SUCCESS);
         if (passwordEncoder.upgradeEncoding(user.getPassword())) {
             user.setPassword(passwordEncoder.encode(password));
         }

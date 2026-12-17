@@ -52,16 +52,27 @@ logging:
     org.hibernate.SQL: INFO
 
 management:
+  # The health checks and metrics are on their own port, which the Service and ingress don't expose, so the public
+  # ingress doesn't serve /actuator/prometheus. The cluster's collector scrapes it from the pod, see deploy/api
+  server:
+    port: ${MANAGEMENT_PORT:8081}
   endpoints:
     web:
       exposure:
-        include: health,info,metrics
+        include: health,info,metrics,prometheus
   endpoint:
     health:
       show-details: always
-      # /actuator/health/liveness and /actuator/health/readiness, used by deploy/kind/voters-api.yaml
+      # /actuator/health/liveness and /actuator/health/readiness, used by deploy/api/voters-api.yaml's probes
       probes:
         enabled: true
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    distribution:
+      # Buckets, so dashboards can show the requests' 95th and 99th percentiles
+      percentiles-histogram:
+        http.server.requests: true
 
 springdoc:
   swagger-ui:

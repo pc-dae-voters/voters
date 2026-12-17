@@ -15,5 +15,6 @@ FROM eclipse-temurin:21-jre
 RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin voters
 COPY --from=build /src/voters-api/target/voters-api-*.jar /app/voters-api.jar
 USER 10001
-EXPOSE 8080
+# The API, and the management port: health checks and metrics
+EXPOSE 8080 8081
 ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-jar", "/app/voters-api.jar"]
