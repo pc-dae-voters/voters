@@ -422,6 +422,8 @@ SELECT open_register, count(*) AS voters FROM voters GROUP BY open_register;
 ./bin/mgr-ssh.sh
 ```
 
+`mgr-ssh.sh`, `upload-data.sh` and `load-status.sh` read the VM's IP address again from the `voters-mgr-vm-outputs` secret whenever `kubectl` uses the EKS cluster, as the VM gets a new one when it is replaced or restarted, and say when it has changed: a data load the VM was running has stopped then, so run `./bin/setup-aws.sh --skip-data-upload` again. A new Amazon Linux AMI doesn't replace the VM, see `infra/aws/mgr-vm/README.md`.
+
 ### 5) Tear everything down
 
 ```bash

@@ -16,7 +16,13 @@ The instance's public IP address, SSH private key and instance ID are written to
 
 ## Cloud-init Version Control
 
-Changing `cloud_init_version` changes the instance's user data, so the instance is replaced and cloud-init runs again. The data volume is kept, it is attached to the new instance. To set it, add a `cloud_init_version` entry to the Terraform object's `vars`.
+Changing `cloud_init_version` changes the instance's user data, so the instance is replaced (`user_data_replace_on_change`) and cloud-init runs again. The data volume is kept, it is attached to the new instance. To set it, add a `cloud_init_version` entry to the Terraform object's `vars`. Any other change to the user data, e.g. to `cloud-init.sh` or the database's outputs, replaces the instance too.
+
+Replacing the instance stops a data load it is running and gives it a new public IP address. `bin/mgr-ssh.sh`, `bin/upload-data.sh` and `bin/load-status.sh` read the new one from the `voters-mgr-vm-outputs` secret and say it has changed.
+
+## AMI updates
+
+The instance uses the latest Amazon Linux 2023 AMI when it is created, but ignores newer ones (`lifecycle { ignore_changes = [ami] }`): Amazon publishes one every few weeks, and tofu-controller, which plans every 30 minutes, would otherwise replace the instance, stopping a data load in the middle. To move to the latest AMI, replace the instance, e.g. by raising `cloud_init_version`, when no load is running. `bin/check-infra.sh`, run by CI, checks the instance keeps ignoring AMI changes.
 
 ## Variables
 

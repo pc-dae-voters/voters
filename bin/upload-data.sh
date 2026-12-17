@@ -71,19 +71,10 @@ IP_FILE="${PROJECT_ROOT}/infra/aws/mgr-vm/instance-ip.txt"
 KEY_FILE="${PROJECT_ROOT}/infra/aws/mgr-vm/loader.key"
 PYTHON_SCRIPT="${PROJECT_ROOT}/bin/get-remote-files.py"
 
-# Check if IP file exists
-if [[ ! -f "$IP_FILE" ]]; then
-    echo "Error: Instance IP file not found at $IP_FILE" >&2
-    echo "Please run the Terraform deployment first." >&2
-    exit 1
-fi
-
-# Check if key file exists
-if [[ ! -f "$KEY_FILE" ]]; then
-    echo "Error: SSH key file not found at $KEY_FILE" >&2
-    echo "Please run the Terraform deployment first." >&2
-    exit 1
-fi
+# The IP address can change, read it again from the EKS cluster's voters-mgr-vm-outputs secret when kubectl can
+# shellcheck source=bin/mgr-vm-details.sh
+source "${PROJECT_ROOT}/bin/mgr-vm-details.sh"
+mgr_vm_details "$IP_FILE" "$KEY_FILE" || exit 1
 
 # Check if Python script exists
 if [[ ! -f "$PYTHON_SCRIPT" ]]; then

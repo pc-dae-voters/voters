@@ -21,6 +21,7 @@ jobs:
       ui: ${{ steps.changes.outputs.ui }}
       db: ${{ steps.changes.outputs.db }}
       deploy: ${{ steps.changes.outputs.deploy }}
+      infra: ${{ steps.changes.outputs.infra }}
       workflows: ${{ steps.changes.outputs.workflows }}
     steps:
       - uses: actions/checkout@v4
@@ -111,7 +112,8 @@ jobs:
         run: |
           shellcheck --version
           shellcheck bin/make-data-subset.sh bin/kind-load-data.sh bin/build-images.sh bin/ci-changes.sh \
-            bin/check-deploy.sh bin/ci-runs-on-test.sh bin/load-status.sh tests/bin/*.sh
+            bin/check-deploy.sh bin/ci-runs-on-test.sh bin/load-status.sh bin/mgr-vm-details.sh bin/mgr-ssh.sh \
+            bin/check-infra.sh tests/bin/*.sh
       - name: Test the data subset, the voters-loader Job's command, the loaders' order and the EKS load's status
         run: |
           tests/bin/make-data-subset-test.sh
@@ -145,6 +147,26 @@ jobs:
           "${HOME}/.local/bin/flux" version --client
       - name: Build, substitute and validate the kind and EKS manifests
         run: bin/check-deploy.sh
+
+  infra:
+    needs: changes
+    if: needs.changes.outputs.infra == 'true'
+    runs-on: ${{ format('{0}pc-dae-voters-voters-runners', vars.RUNNER_PREFIX != '' && vars.RUNNER_PREFIX != 'local' && format('{0}-', vars.RUNNER_PREFIX) || '') }}
+    env:
+      TOFU_VERSION: 1.10.7
+    steps:
+      - uses: actions/checkout@v4
+      # From OpenTofu's own releases, the runner image doesn't have it
+      - name: Install tofu
+        run: |
+          case "$(uname -m)" in x86_64) arch=amd64 ;; aarch64|arm64) arch=arm64 ;; *) echo "Unknown architecture $(uname -m)"; exit 1 ;; esac
+          mkdir -p "${HOME}/.local/bin"
+          curl -sSfL "https://github.com/opentofu/opentofu/releases/download/v${TOFU_VERSION}/tofu_${TOFU_VERSION}_linux_${arch}.tar.gz" \
+            | tar -xz -C "${HOME}/.local/bin" tofu
+          echo "${HOME}/.local/bin" >> "${GITHUB_PATH}"
+          "${HOME}/.local/bin/tofu" version
+      - name: Format, validate and check the infra/aws Terraform, which tofu-controller applies
+        run: bin/check-infra.sh
 
   workflows:
     needs: changes
