@@ -46,6 +46,7 @@ See `go/README.md`. `simulator/` is the simulator's React UI (`simulator/ui`, Vi
 ### Cloud environment (AWS, via tofu-controller on an EKS cluster)
 ```bash
 ./bin/setup-aws.sh [--skip-data-upload --skip-data-load]   # waits for the infra, uploads ../data, loads it on the manager VM
+./bin/load-status.sh [--follow]   # the load's progress: Terraform objects, row counts, admin user, the voters-load unit's log
 ./bin/teardown-aws.sh
 ./bin/mgr-ssh.sh          # SSH to the manager VM
 ./bin/db-query.sh         # inspect tables/counts/rows (needs a db env file, run it on the manager VM)

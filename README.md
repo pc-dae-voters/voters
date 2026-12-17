@@ -23,6 +23,7 @@ This repo is designed to be used in two modes:
 
 - `bin/`
   - `setup-aws.sh`: waits for the AWS infrastructure, uploads the data and loads it
+  - `load-status.sh`: shows how far the AWS data load has got
   - `teardown-aws.sh`: destroys the AWS infrastructure
   - `create-tables.sh`: creates tables from `db/*.sql`
   - `load-data.sh`: orchestrates the Python loader pipeline
@@ -142,7 +143,15 @@ It waits for the `Terraform` objects to be ready, writes the manager VM's IP add
 ./bin/setup-aws.sh --skip-data-upload --skip-data-load
 ```
 
-To see progress, see [Viewing Terraform plans and output](#viewing-terraform-plans-and-output):
+Flux and `deploy-apps.sh` don't load the data, the data folder is on your machine, so run `setup-aws.sh` once the infrastructure is ready. Until it has created the tables, nobody can sign in. The API adds the administrator, `admin`, within a minute of the tables existing, the manager VM creates them when it starts.
+
+The load runs on the manager VM as the `voters-load` unit, and takes hours for a million people. To see how far it has got, the `Terraform` objects, the database's rows, whether `admin` has been added, the loader running and the end of its log:
+
+```bash
+./bin/load-status.sh            # --follow to follow the log, --lines <n> for more of it
+```
+
+To see the infrastructure's progress, see [Viewing Terraform plans and output](#viewing-terraform-plans-and-output):
 
 ```bash
 kubectl get terraform -n flux-system
@@ -233,7 +242,7 @@ The prefixed scale sets must exist first, e.g. `aws-pc-dae-voters-voters-runners
 
 A database loaded before a release that adds tables needs them added: run `bin/upgrade-db.sh` in the `voters-debug` pod, or on the manager VM. It only adds what's missing, so it can be run again. The `deploy/api` folder has the API's manifests, `deploy/election-manager` and `deploy/sim` the election manager's and simulator's, used by `deploy/eks` and `deploy/kind`.
 
-Users must sign in, the administrator, `admin`, with the `voters-db` secret's `ADMIN_PASSWORD`, if the app's secret in `apps.yaml` has it, otherwise with the random password the API logs when it first starts, `kubectl logs -n voters deploy/voters-api | grep 'administrator user'`. Paul Carlton, `paul.carlton`, a test person in the data folder's `test-people.json`, is also an administrator, see [docs/spec/access-control.md](docs/spec/access-control.md#test-people).
+Users must sign in, the administrator, `admin`, with the `voters-db` secret's `ADMIN_PASSWORD`, if the app's secret in `apps.yaml` has it, otherwise with the random password the API logs when it adds it, `kubectl logs -n voters deploy/voters-api | grep 'administrator user'`. The API adds it when it starts, or, if the tables don't exist yet, within a minute of them existing, `bin/load-status.sh` shows whether it has. Paul Carlton, `paul.carlton`, a test person in the data folder's `test-people.json`, is also an administrator, see [docs/spec/access-control.md](docs/spec/access-control.md#test-people).
 
 A database loaded before access control was added needs its tables, the test people and the citizens' users. `--users-only` adds them without reloading the data, it uploads `test-people.json`, then runs `bin/load-users.sh` on the manager VM, which keeps what's already there, so it can be run again:
 

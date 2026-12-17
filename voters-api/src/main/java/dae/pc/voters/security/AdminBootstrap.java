@@ -9,6 +9,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -33,6 +34,10 @@ import java.util.Map;
  * added too, with that password, which always wins in the same way, and READ, CREATE and UPDATE nationally in the voters,
  * registrars and citizens scopes, so the simulator records births, deaths, marriages, moves and registrations through
  * the API, see docs/spec/elections.md section 10.5.
+ * <p>
+ * If it can't add them when the API starts, e.g. on the EKS cluster, where the API starts before the manager VM has
+ * created the tables in the new RDS database, it tries again every voters.security.bootstrap-retry, default a minute,
+ * until it has, so the administrator can sign in once the tables exist, without restarting the API.
  */
 @Component
 public class AdminBootstrap implements ApplicationRunner {
@@ -47,6 +52,9 @@ public class AdminBootstrap implements ApplicationRunner {
     private final String password;
     private final String simulatorUsername;
     private final String simulatorPassword;
+    private volatile boolean adminAdded;
+    private volatile boolean simulatorAdded;
+    private volatile boolean failedBefore;
 
     /** The simulator's scopes, each with READ, CREATE and UPDATE nationally. */
     static final List<String> SIMULATOR_SCOPES = List.of("voters", "registrars", "citizens");
@@ -65,6 +73,14 @@ public class AdminBootstrap implements ApplicationRunner {
         this.password = password;
         this.simulatorUsername = simulatorUsername;
         this.simulatorPassword = simulatorPassword;
+        this.simulatorAdded = simulatorPassword.isBlank();
+    }
+
+    /**
+     * Whether the administrator, and the simulator's user if its password is set, have been added or updated.
+     */
+    public boolean isDone() {
+        return adminAdded && simulatorAdded;
     }
 
     /**
@@ -77,27 +93,67 @@ public class AdminBootstrap implements ApplicationRunner {
 
     @Override
     public void run(ApplicationArguments args) {
-        try {
-            transaction.executeWithoutResult(status -> addAdmin());
-        } catch (RuntimeException e) {
-            // E.g. the users tables haven't been created, see README.md, the API still starts
-            log.error("Can't add the administrator user {}: {}", username, e.getMessage());
+        bootstrap();
+    }
+
+    /**
+     * Tries again to add the users it couldn't add when the API started, until it has.
+     */
+    @Scheduled(initialDelayString = "${voters.security.bootstrap-retry:PT1M}",
+            fixedDelayString = "${voters.security.bootstrap-retry:PT1M}")
+    public void retry() {
+        if (!isDone()) {
+            bootstrap();
         }
-        if (simulatorPassword.isBlank()) {
-            return;
+    }
+
+    synchronized void bootstrap() {
+        if (!adminAdded) {
+            try {
+                transaction.executeWithoutResult(status -> addAdmin());
+                adminAdded = true;
+            } catch (RuntimeException e) {
+                // E.g. the users tables haven't been created yet, see README.md, the API still starts
+                failed("Can't add the administrator user " + username, e);
+            }
         }
-        try {
-            transaction.executeWithoutResult(status -> addSimulator());
-        } catch (RuntimeException e) {
-            log.error("Can't add the simulator user {}: {}", simulatorUsername, e.getMessage());
+        if (!simulatorAdded) {
+            try {
+                transaction.executeWithoutResult(status -> addSimulator());
+                simulatorAdded = true;
+            } catch (RuntimeException e) {
+                failed("Can't add the simulator user " + simulatorUsername, e);
+            }
         }
+        if (isDone() && failedBefore) {
+            failedBefore = false;
+            log.info("Added the users it couldn't add when the API started, the database's tables exist now");
+        }
+    }
+
+    /**
+     * Logs the first failure as an error, and the retries' failures, every minute until the tables exist, at debug.
+     */
+    private void failed(String message, RuntimeException e) {
+        if (failedBefore) {
+            log.debug("{}, trying again: {}", message, e.getMessage());
+        } else {
+            log.error("{}, trying again every voters.security.bootstrap-retry, default a minute, until the database's "
+                    + "tables exist, see bin/create-tables.sh: {}", message, e.getMessage());
+        }
+        failedBefore = true;
     }
 
     private void addAdmin() {
         List<String> roles = accessControl.roles().stream().sorted(Comparator.comparing(Role::getId))
                 .map(Role::getName).toList();
+        List<Scope> scopeList = accessControl.scopes();
+        if (roles.isEmpty() || scopeList.isEmpty()) {
+            // The tables are being created, an administrator without roles couldn't do anything
+            throw new IllegalStateException("the roles or scopes table is empty, see db/roles.sql and db/scopes.sql");
+        }
         Map<String, Object> scopes = new LinkedHashMap<>();
-        for (Scope scope : accessControl.scopes()) {
+        for (Scope scope : scopeList) {
             scopes.put(scope.getName(), Map.of("national", roles));
         }
         Map<String, Object> context = new LinkedHashMap<>();

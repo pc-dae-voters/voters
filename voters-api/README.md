@@ -55,7 +55,8 @@ Access control:
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `VOTERS_ADMIN_USERNAME` | `admin` | The administrator added when the API starts, if it doesn't exist |
+| `VOTERS_ADMIN_USERNAME` | `admin` | The administrator added when the API starts, if it doesn't exist. If the database's tables don't exist yet, e.g. on the EKS cluster before the manager VM has created them, the API tries again every `VOTERS_BOOTSTRAP_RETRY` until they do |
+| `VOTERS_BOOTSTRAP_RETRY` | `PT1M` | How often the API tries again to add the administrator, and the simulator's user, if it couldn't, an ISO 8601 duration |
 | `VOTERS_ADMIN_PASSWORD` | A random password, logged | The administrator's password. If it's set, it always wins: the API resets the administrator's password to it when it starts, signing it out everywhere, and refuses to change it through the API. If it isn't, the random password can be changed |
 | `VOTERS_JWT_SECRET` | The `auth_keys` table's newest key | The key tokens are signed with, at least 32 bytes, base64 or text |
 | `VOTERS_TOKEN_TTL` | `PT8H` | How long tokens are valid for, an ISO 8601 duration |
