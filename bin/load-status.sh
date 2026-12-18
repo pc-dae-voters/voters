@@ -59,6 +59,8 @@ kubectl get terraforms.infra.contrib.fluxcd.io -n flux-system \
 
 echo
 echo "=== Database, from the voters-debug pod ==="
+echo "Rows, \"(estimate)\" is PostgreSQL's estimate from the table's last ANALYZE, pg_class.reltuples, the others are counted."
+echo "A table shows 0 until its loader commits, con-postcodes commits every 5000 rows, so its count grows as it loads."
 if ! kubectl exec -n voters deploy/voters-debug -- psql -X -q -tA -F ': ' -c "${COUNTS_SQL}"; then
     echo "Can't query the database, see kubectl get pods -n voters"
 fi

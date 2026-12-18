@@ -102,7 +102,7 @@ jobs:
       - name: Check the scripts and loaders compile
         run: |
           for script in bin/*.sh db/*.sh tests/bin/*.sh; do bash -n "${script}"; done
-          python -m compileall -q db voters-cli
+          python -m compileall -q db voters-cli tests/db
       # The runner image has no shellcheck and no sudo, it comes from its project's release
       - name: Install shellcheck
         env:
@@ -126,6 +126,10 @@ jobs:
           tests/bin/kind-load-data-test.sh
           tests/bin/load-data-test.sh
           tests/bin/load-status-test.sh
+      - name: Test the con-postcodes loader's batches, errors and warnings, with a stand-in database
+        run: |
+          python -m pip install --quiet psycopg2-binary
+          for test in tests/db/*-test.py; do python "${test}"; done
 
   deploy:
     needs: changes
