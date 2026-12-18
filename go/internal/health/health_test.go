@@ -56,3 +56,32 @@ func TestHealth(t *testing.T) {
 		t.Errorf("after a tick: status %d, want 200", code)
 	}
 }
+
+// TestBusy checks the probes stay healthy while a step longer than the stale duration runs, fail once it has run for
+// longer than its limit, as it has hung, and fail again once the loop stops ticking after the step.
+func TestBusy(t *testing.T) {
+	s := New("test", 50*time.Millisecond)
+	done := s.Busy(200 * time.Millisecond)
+	time.Sleep(100 * time.Millisecond)
+	if code, _ := get(t, s.Handler(), "/healthz"); code != http.StatusOK {
+		t.Errorf("busy past the stale duration: status %d, want 200", code)
+	}
+	done()
+	if code, _ := get(t, s.Handler(), "/readyz"); code != http.StatusOK {
+		t.Errorf("after the step: status %d, want 200", code)
+	}
+	time.Sleep(60 * time.Millisecond)
+	if code, _ := get(t, s.Handler(), "/healthz"); code != http.StatusServiceUnavailable {
+		t.Errorf("stopped ticking after the step: status %d, want 503", code)
+	}
+
+	s.Busy(100 * time.Millisecond)
+	time.Sleep(60 * time.Millisecond)
+	if code, _ := get(t, s.Handler(), "/healthz"); code != http.StatusOK {
+		t.Errorf("busy: status %d, want 200", code)
+	}
+	time.Sleep(60 * time.Millisecond)
+	if code, _ := get(t, s.Handler(), "/healthz"); code != http.StatusServiceUnavailable {
+		t.Errorf("busy past its limit: status %d, want 503", code)
+	}
+}
