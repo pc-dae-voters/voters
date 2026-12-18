@@ -77,12 +77,18 @@ jobs:
             simulator/ui/package-lock.json
             tests/ui/package-lock.json
       - run: npm ci && npm run build
+      # Fail on a known high or critical vulnerability in the UI's packages, e.g. its build tools, vite and esbuild
+      - name: Audit the simulator UI's packages
+        run: npm audit --audit-level=high
       # The voters API's web UI, plain scripts tested in jsdom, see tests/ui
       - name: Test the voters API's web UI
         working-directory: tests/ui
         run: |
           for script in ../../voters-api/src/main/resources/static/js/*.js; do node --check "${script}"; done
           npm ci && npm test
+      - name: Audit the web UI tests' packages
+        working-directory: tests/ui
+        run: npm audit --audit-level=high
 
   db:
     needs: changes
