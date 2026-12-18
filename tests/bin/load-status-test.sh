@@ -83,6 +83,7 @@ run "${name}" STATE=inactive
 [[ "${status}" -eq 1 ]] || fail "${name}: exit ${status}, not 1"
 expect "voters-mgr-vm   True   Outputs written"
 expect "citizen: 2000 (estimate)"
+expect "\"(estimate)\" is PostgreSQL's estimate from the table's last ANALYZE"
 expect "the voters-mgr-vm Terraform object isn't ready"
 grep -q "query_to_xml" "${WORK}/query.txt" || fail "${name}: the database's rows weren't queried with psql"
 grep -qx "psql" "${WORK}/query.txt" || fail "${name}: psql wasn't run in the voters-debug pod"
