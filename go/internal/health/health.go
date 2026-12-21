@@ -19,8 +19,11 @@ type Server struct {
 	mu       sync.Mutex
 	lastTick time.Time
 	stale    time.Duration
-	prefix   string
-	registry *prometheus.Registry
+	// busySince is when the step Busy started, zero when none is running, busyLimit how long it may run
+	busySince time.Time
+	busyLimit time.Duration
+	prefix    string
+	registry  *prometheus.Registry
 }
 
 // New is a server that reports unhealthy if Tick hasn't been called for the stale duration.
@@ -52,6 +55,21 @@ func (s *Server) Tick() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.lastTick = time.Now()
+}
+
+// Busy records that the main loop has started a step that may run for longer than the stale duration, e.g. a sim
+// manager's tick that processes several days. The probes report healthy while it runs, for up to limit, and unhealthy
+// after that, as the step has hung. Call the function it returns when the step ends, it records a tick.
+func (s *Server) Busy(limit time.Duration) (done func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.busySince, s.busyLimit = time.Now(), limit
+	return func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.busySince = time.Time{}
+		s.lastTick = time.Now()
+	}
 }
 
 // Counter registers the counter <prefix>_<name>, with the labels given.
@@ -87,6 +105,9 @@ func Bool(b bool) float64 {
 func (s *Server) healthy() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if !s.busySince.IsZero() {
+		return time.Since(s.busySince) < max(s.busyLimit, s.stale)
+	}
 	return time.Since(s.lastTick) < s.stale
 }
 

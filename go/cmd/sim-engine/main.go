@@ -129,7 +129,7 @@ func runManager(ctx context.Context, listen string, interval time.Duration, work
 		start := time.Now()
 		if held == nil {
 			status.Tick()
-		} else if err := m.Tick(ctx); err != nil {
+		} else if err := managerTick(ctx, m, status); err != nil {
 			tickSeconds.Observe(time.Since(start).Seconds())
 			log.Error("tick", "error", err)
 			errorsTotal.Inc()
@@ -150,6 +150,17 @@ func runManager(ctx context.Context, listen string, interval time.Duration, work
 		case <-m.Reloaded():
 		}
 	}
+}
+
+// managerTickLimit is how long a manager's tick may run before the probes report it hung. A tick processes up to
+// manager.DaysPerTick days, and one day can add thousands of users, so it can run for minutes.
+const managerTickLimit = 20 * time.Minute
+
+// managerTick runs the manager's tick, the probes report healthy while it runs, up to managerTickLimit.
+func managerTick(ctx context.Context, m *manager.Manager, status *health.Server) error {
+	done := status.Busy(managerTickLimit)
+	defer done()
+	return m.Tick(ctx)
 }
 
 func runWorker(ctx context.Context, listen string, interval time.Duration, shardFlag int, votersAPI string, log *slog.Logger) error {

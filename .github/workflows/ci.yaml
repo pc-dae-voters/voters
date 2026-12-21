@@ -59,6 +59,10 @@ jobs:
           go-version-file: go/go.mod
           cache-dependency-path: go/go.sum
       - run: go build ./... && go vet ./... && go test ./...
+      - name: gofmt
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then echo "Not gofmt-formatted, run gofmt -w:"; echo "$unformatted"; exit 1; fi
 
   ui:
     needs: changes
