@@ -12,3 +12,21 @@ resources:
   - voters-data.yaml
   - voters-db.yaml
   - voters-loader.yaml
+# A kind cluster's node has few CPUs, and its CPU requests, not its use, kept the ARC runners Pending. These idle at
+# under 10m, so they request half of what ../api and ../sim, which the EKS cluster deploys too, give them. Their limits
+# are unchanged, a pod short of CPU only runs slower
+patches:
+  - target:
+      kind: Deployment
+      name: voters-api
+    patch: |
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/requests/cpu
+        value: 50m
+  - target:
+      kind: (Deployment|StatefulSet)
+      name: sim-(api|manager|worker)
+    patch: |
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/requests/cpu
+        value: 25m

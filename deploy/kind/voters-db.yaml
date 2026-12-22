@@ -79,10 +79,12 @@ spec:
               command: ["pg_isready", "-h", "127.0.0.1", "-U", "voters", "-d", "voters"]
             initialDelaySeconds: 30
             periodSeconds: 30
+          # The requests are about what the database uses between loads on a kind cluster, 10m and 80Mi, so they
+          # leave the node's CPU and memory for the runners. The limit lets it use more during a load
           resources:
             requests:
-              cpu: 100m
-              memory: 256Mi
+              cpu: 50m
+              memory: 128Mi
             limits:
               memory: 1Gi
           securityContext:
