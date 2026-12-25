@@ -204,3 +204,12 @@ jobs:
           node-version: '22'
       - name: Every job's runs-on follows RUNNER_PREFIX, and only CD's images job runs on the CD scale set
         run: bin/ci-runs-on-test.sh
+      # pc-dae-gitops/aws-eks-voters' claude-orchestrator merges this repository's agent pull requests, so the agent's
+      # merge job must stay off, the two must never both merge
+      - name: The Claude agent's merge job is off, the orchestrator merges its pull requests
+        run: |
+          merge="$(yq '.jobs.claude.with["merge-on-approval"]' .github/workflows/claude.yaml)"
+          if [[ "${merge}" != "false" ]]; then
+            echo "::error file=.github/workflows/claude.yaml::merge-on-approval is ${merge}, it must be false while the orchestrator merges"
+            exit 1
+          fi
