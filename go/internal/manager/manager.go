@@ -28,7 +28,8 @@ import (
 )
 
 const (
-	// MaxAttempts is how many times a day's task is run before processing stops with an error
+	// MaxAttempts is how many times a day's task is run before processing stops with an error, unless the error is
+	// transient, see retry.go
 	MaxAttempts = 3
 	// Rebalance is the imbalance between ranges, largest over average, that makes the manager plan them again
 	Rebalance = 1.25
@@ -65,6 +66,7 @@ type Manager struct {
 	// Only used by the tick
 	auto     autoscaler
 	dayStart struct{ date, at time.Time }
+	retrying string
 }
 
 // Status is the manager's state, GET /internal/status.
@@ -74,21 +76,23 @@ type Status struct {
 	Workers   int  `json:"workers"`
 	Requested int  `json:"requestedWorkers"`
 	// Autoscale is whether the manager chooses the worker count, from MinWorkers to MaxWorkers, see autoscale.go
-	Autoscale     bool          `json:"autoscale"`
-	MinWorkers    int           `json:"minWorkers"`
-	MaxWorkers    int           `json:"maxWorkers"`
-	ScaleReason   string        `json:"scaleReason,omitempty"`
-	DaySeconds    float64       `json:"daySeconds,omitempty"`
-	SimNow        string        `json:"simNow"`
-	ProcessedDate string        `json:"processedDate"`
-	LagDays       int           `json:"lagDays"`
-	Rate          float64       `json:"rate"`
-	EffectiveRate float64       `json:"effectiveRate"`
-	Paused        bool          `json:"paused"`
-	CappedBy      string        `json:"cappedBy,omitempty"`
-	Error         string        `json:"error,omitempty"`
-	Shards        []ShardStatus `json:"shards"`
-	Updated       time.Time     `json:"updated"`
+	Autoscale     bool    `json:"autoscale"`
+	MinWorkers    int     `json:"minWorkers"`
+	MaxWorkers    int     `json:"maxWorkers"`
+	ScaleReason   string  `json:"scaleReason,omitempty"`
+	DaySeconds    float64 `json:"daySeconds,omitempty"`
+	SimNow        string  `json:"simNow"`
+	ProcessedDate string  `json:"processedDate"`
+	LagDays       int     `json:"lagDays"`
+	Rate          float64 `json:"rate"`
+	EffectiveRate float64 `json:"effectiveRate"`
+	Paused        bool    `json:"paused"`
+	CappedBy      string  `json:"cappedBy,omitempty"`
+	Error         string  `json:"error,omitempty"`
+	// Retrying is the day's failed tasks waiting for their backoff before they're run again
+	Retrying string        `json:"retrying,omitempty"`
+	Shards   []ShardStatus `json:"shards"`
+	Updated  time.Time     `json:"updated"`
 }
 
 // ShardStatus is a worker's range and its latest task.
@@ -122,6 +126,11 @@ func (m *Manager) Reload() {
 	m.mu.Lock()
 	m.replan = true
 	m.mu.Unlock()
+	m.wake()
+}
+
+// wake asks for a tick now.
+func (m *Manager) wake() {
 	select {
 	case m.reloadCh <- struct{}{}:
 	default:
@@ -158,6 +167,7 @@ func (m *Manager) Tick(ctx context.Context) error {
 		return fmt.Errorf("lock forecasts: %w", err)
 	}
 	var processErr error
+	m.retrying = ""
 	for i := 0; i < DaysPerTick; i++ {
 		more, err := m.processDay(ctx, cfg)
 		if err != nil {
@@ -174,6 +184,7 @@ func (m *Manager) Tick(ctx context.Context) error {
 	} else {
 		m.status.Error = ""
 	}
+	m.status.Retrying = m.retrying
 	m.mu.Unlock()
 	if err := m.refreshStatus(ctx, cfg); err != nil {
 		return err
@@ -445,31 +456,22 @@ func (m *Manager) createTasks(ctx context.Context, cfg simconfig.Config, day tim
 	return nil
 }
 
-// checkTasks retries failed and lost tasks, and returns true when all the day's tasks are done.
+// checkTasks retries lost tasks, and failed ones after their backoff, see retry.go, and returns true when all the
+// day's tasks are done. It returns a StoppedError when a task has failed MaxAttempts times with an error that isn't
+// transient.
 func (m *Manager) checkTasks(ctx context.Context, day time.Time) (bool, error) {
 	if _, err := db.Run(ctx, m.Pool, `
         UPDATE sim_tasks SET status = 'PENDING', error = COALESCE(error, 'lost with its worker')
         WHERE sim_date = $1 AND status = 'RUNNING' AND started_at < now() - $2::interval`, day, StaleTask.String()); err != nil {
 		return false, err
 	}
-	if _, err := db.Run(ctx, m.Pool, `
-        UPDATE sim_tasks SET status = 'PENDING' WHERE sim_date = $1 AND status = 'FAILED' AND attempts < $2`, day, MaxAttempts); err != nil {
+	if err := m.retryFailed(ctx, day); err != nil {
 		return false, err
 	}
-	var pending, failed int
-	var lastError *string
-	if err := m.Pool.QueryRow(ctx, `
-        SELECT count(*) FILTER (WHERE status <> 'DONE'), count(*) FILTER (WHERE status = 'FAILED'),
-               max(error) FILTER (WHERE status = 'FAILED')
-        FROM sim_tasks WHERE sim_date = $1 AND kind = 'DAILY'`, day).Scan(&pending, &failed, &lastError); err != nil {
+	var pending int
+	if err := m.Pool.QueryRow(ctx, `SELECT count(*) FROM sim_tasks WHERE sim_date = $1 AND kind = 'DAILY' AND status <> 'DONE'`,
+		day).Scan(&pending); err != nil {
 		return false, err
-	}
-	if failed > 0 {
-		reason := ""
-		if lastError != nil {
-			reason = *lastError
-		}
-		return false, fmt.Errorf("processing stopped: %d task(s) for %s failed %d times: %s", failed, day.Format(time.DateOnly), MaxAttempts, reason)
 	}
 	return pending == 0, nil
 }

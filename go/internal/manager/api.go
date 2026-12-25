@@ -11,6 +11,7 @@ import (
 //
 //	GET  /internal/status      the clock, ranges and tasks
 //	POST /internal/reload      read the settings again now, after sim-api changes them
+//	POST /internal/retry       give the failed daily tasks their attempts again and run them now, {"retried": n}
 //	POST /internal/projection  ?electionId=, the body forecast settings: projected seats, without saving
 func (m *Manager) Handle(mux *http.ServeMux) {
 	mux.HandleFunc("GET /internal/status", func(w http.ResponseWriter, r *http.Request) {
@@ -19,6 +20,14 @@ func (m *Manager) Handle(mux *http.ServeMux) {
 	mux.HandleFunc("POST /internal/reload", func(w http.ResponseWriter, r *http.Request) {
 		m.Reload()
 		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /internal/retry", func(w http.ResponseWriter, r *http.Request) {
+		n, err := m.RetryFailed(r.Context())
+		if err != nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"detail": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]int64{"retried": n})
 	})
 	mux.HandleFunc("POST /internal/projection", func(w http.ResponseWriter, r *http.Request) {
 		if m.Project == nil {

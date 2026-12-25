@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/pc-dae-voters/voters/go/internal/db"
 	"github.com/pc-dae-voters/voters/go/internal/simconfig"
+	"github.com/pc-dae-voters/voters/go/internal/transient"
 )
 
 // Task is a claimed daily task and the worker's range.
@@ -27,6 +28,7 @@ type Task struct {
 	Date           time.Time
 	Shard          int
 	Epoch          int
+	Attempt        int
 	Constituencies []int
 	Params         map[string]any
 	Config         simconfig.Config
@@ -52,6 +54,15 @@ type Worker struct {
 	Steps []Step
 	Vote  Voter
 }
+
+// TaskError is a task that failed, recorded in sim_tasks for the manager to retry, and already logged by the worker.
+type TaskError struct {
+	Err error
+}
+
+func (e *TaskError) Error() string { return e.Err.Error() }
+
+func (e *TaskError) Unwrap() error { return e.Err }
 
 // Ordinal is the number at the end of a StatefulSet pod's name, e.g. 2 for sim-worker-2.
 func Ordinal(hostname string) (int, error) {
@@ -125,7 +136,7 @@ func (w *Worker) claim(ctx context.Context, epoch int) (*Task, error) {
         UPDATE sim_tasks SET status = 'RUNNING', started_at = now(), finished_at = NULL, attempts = attempts + 1
         WHERE id = (SELECT id FROM sim_tasks WHERE shard = $1 AND epoch = $2 AND status = 'PENDING'
                     ORDER BY sim_date LIMIT 1 FOR UPDATE SKIP LOCKED)
-        RETURNING id, sim_date, params`, w.Shard, epoch).Scan(&t.ID, &t.Date, &params)
+        RETURNING id, sim_date, attempts, params`, w.Shard, epoch).Scan(&t.ID, &t.Date, &t.Attempt, &params)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -159,9 +170,17 @@ func (w *Worker) run(ctx context.Context, t *Task) (Counts, error) {
 			`UPDATE sim_tasks SET status = 'FAILED', finished_at = now(), error = $2 WHERE id = $1`, t.ID, err.Error()); ferr != nil {
 			w.Log.Error("record the failure", "task", t.ID, "error", ferr)
 		}
-		return nil, fmt.Errorf("task %d for %s: %w", t.ID, t.Date.Format(time.DateOnly), err)
+		// Transient errors, e.g. the voters API restarting, are retried for as long as they last, so they're warnings
+		level := slog.LevelError
+		if transient.Error(err.Error()) {
+			level = slog.LevelWarn
+		}
+		w.Log.Log(ctx, level, "task failed", "date", t.Date.Format(time.DateOnly), "task", t.ID, "attempt", t.Attempt,
+			"seconds", time.Since(started).Round(time.Millisecond).Seconds(), "transient", level == slog.LevelWarn,
+			"error", err)
+		return nil, &TaskError{Err: fmt.Errorf("task %d for %s: %w", t.ID, t.Date.Format(time.DateOnly), err)}
 	}
-	w.Log.Info("task done", "date", t.Date.Format(time.DateOnly), "seconds",
+	w.Log.Info("task done", "date", t.Date.Format(time.DateOnly), "attempt", t.Attempt, "seconds",
 		time.Since(started).Round(time.Millisecond).Seconds(), "counts", counts)
 	return counts, nil
 }

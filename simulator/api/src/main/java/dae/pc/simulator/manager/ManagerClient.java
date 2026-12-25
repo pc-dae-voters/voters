@@ -55,6 +55,19 @@ public class ManagerClient {
         }
     }
 
+    /**
+     * Gives the failed daily tasks of the days not yet processed their attempts again and runs them now, clearing a
+     * processing stop, returning how many it queued.
+     */
+    public int retry() {
+        try {
+            JsonNode body = client.post().uri("/internal/retry").retrieve().body(JsonNode.class);
+            return body != null ? body.path("retried").asInt() : 0;
+        } catch (RestClientException e) {
+            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "sim-manager isn't available");
+        }
+    }
+
     /** Projects an election's seats from forecast settings. */
     public JsonNode projection(int electionId, JsonNode settings) {
         try {

@@ -11,7 +11,7 @@ One Go module, two binaries, sharing the database, clock and model code. They fo
 | `cmd/sim-engine --mode=manager` | `voters-sim-engine` | `sim-manager` Deployment, [deploy/sim](../deploy/sim) | Splits the constituencies into ranges, scales the workers, creates each simulated day's tasks and totals them, caps the clock on polling day, locks forecasts, and projects seats for the simulator UI |
 | `cmd/sim-engine --mode=worker` | `voters-sim-engine` | `sim-worker` StatefulSet, scaled by the manager | Runs its range's daily tasks, the population changes and nominations, and casts the simulated ballots on polling day |
 
-Both managers hold a Postgres advisory lock, so a second replica waits. Every binary serves `/healthz`, `/readyz` and Prometheus `/metrics` on `--listen`, with `prometheus/client_golang`, which the cluster's collector scrapes, from the pods' `prometheus.io` annotations. The metrics are named `election_manager_*`, `sim_manager_*` or `sim_worker_*`, with the Go runtime's and the process's: `errors_total`, `leader`, `last_tick_seconds` and `tick_seconds` (`task_seconds` for the worker), a histogram, and the election manager's `status_changes_total{status}`, `elections{status}`, `vacancies_total` and `by_elections_total`, the sim manager's `lag_days` and `workers`, and the worker's `tasks_total`, `events_total{event}`, `votes_total`, `assigned`, `api_votes_total{outcome}` and its calls to the voters API, `api_requests_total{call}`, `api_request_errors_total{call}` and the histogram `api_request_seconds{call}`.
+Both managers hold a Postgres advisory lock, so a second replica waits. Every binary serves `/healthz`, `/readyz` and Prometheus `/metrics` on `--listen`, with `prometheus/client_golang`, which the cluster's collector scrapes, from the pods' `prometheus.io` annotations. The metrics are named `election_manager_*`, `sim_manager_*` or `sim_worker_*`, with the Go runtime's and the process's: `errors_total`, `leader`, `last_tick_seconds` and `tick_seconds` (`task_seconds` for the worker), a histogram, and the election manager's `status_changes_total{status}`, `elections{status}`, `vacancies_total` and `by_elections_total`, the sim manager's `lag_days`, `workers` and `processing_stopped`, 1 while processing is stopped on failed tasks, and the worker's `tasks_total`, `events_total{event}`, `votes_total`, `assigned`, `api_votes_total{outcome}` and its calls to the voters API, `api_requests_total{call}`, `api_request_errors_total{call}` and the histogram `api_request_seconds{call}`.
 
 ## Packages
 
@@ -24,7 +24,8 @@ Both managers hold a Postgres advisory lock, so a second replica waits. Every bi
 | `internal/simconfig` | `sim_config`, the settings the simulator UI edits |
 | `internal/shard` | Contiguous ranges of constituencies with roughly equal numbers of voters |
 | `internal/k8s` | Scales the worker StatefulSet through its scale subresource, from inside the cluster |
-| `internal/manager` | The sim manager's tick and its internal API, `GET /internal/status`, `POST /internal/reload` and `POST /internal/projection?electionId=` |
+| `internal/manager` | The sim manager's tick, its retries of failed tasks, `retry.go`, and its internal API, `GET /internal/status`, `POST /internal/reload`, `POST /internal/retry` and `POST /internal/projection?electionId=` |
+| `internal/transient` | Tells errors likely to clear by themselves, e.g. connection refused, timeouts and 5xx responses, from the rest |
 | `internal/worker` | Claims a range's tasks with `FOR UPDATE SKIP LOCKED` and runs their steps in one transaction |
 | `internal/population` | Deaths, births, registration at 18, marriages and divorces, moves and immigrants |
 | `internal/nominations` | Candidates from the nomination deadline, section 9 |
@@ -41,7 +42,7 @@ go vet ./...
 go test ./...
 ```
 
-The tests need no database: range planning, task claiming's pod ordinals, the forecast model, with golden values for fixed shares, the polling-day profile, nominations' rules and the population rates, with fixed seeds.
+The tests need no database, except `TestRetryFailedDB` and `TestFailedTaskLogged`, which run the retries' and the workers' SQL in a scratch schema, and are skipped unless `SIM_TEST_DATABASE_URL` names one, e.g. `postgres://postgres:password@localhost:5432/voters`. The rest test range planning, task claiming's pod ordinals, the forecast model, with golden values for fixed shares, the polling-day profile, nominations' rules and the population rates, with fixed seeds.
 
 The images are built from `go/Dockerfile` with the command as a build argument, by `bin/build-images.sh`:
 
@@ -65,7 +66,7 @@ The manager chooses the worker count, from `--min-workers` to `--max-workers` (`
 ## How a simulated day runs
 
 1. The manager splits the constituencies into ranges when the worker count or the population changes, writes them to `sim_shards` with a new epoch, and scales the workers.
-2. For each day after `sim_clock.processed_date`, up to five a tick, it creates a task per range, with the range's share of the day's immigrants, and waits for the workers. A failed task is retried three times, then processing stops and the error shows in the simulator UI.
+2. For each day after `sim_clock.processed_date`, up to five a tick, it creates a task per range, with the range's share of the day's immigrants, and waits for the workers. A failed task is retried after a backoff, 10 seconds after its first failure, a minute after its second and 5 minutes after later ones, so a short outage of the voters API doesn't use up its attempts. A task that failed with a transient error, e.g. connection refused or reset, a timeout or a 5xx response, is retried every 5 minutes for as long as it lasts. One that failed three times with another error stops processing: the manager logs that once at `WARN`, and again when it changes or clears, sets `sim_manager_processing_stopped` to 1, and the simulator UI's Workers page shows the error and a **Retry failed tasks** button, which gives the tasks their attempts again, `POST /internal/retry`. The worker logs each failure, with its date, shard, attempt and error, at `WARN` if it's transient, otherwise `ERROR`.
 3. Each worker runs its task's steps in one transaction: the population changes, then nominations. Postgres's `random()` is seeded from the day and range.
 4. The manager adds and removes users for the day's new adults and deaths, `sync_citizen_users`, records the totals in `sim_events`, and moves `processed_date` on.
 
