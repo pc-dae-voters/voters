@@ -77,7 +77,9 @@ func serve(listen string, mux *http.ServeMux, log *slog.Logger) func() {
 
 func runManager(ctx context.Context, listen string, interval time.Duration, workerSet string, log *slog.Logger) error {
 	status := health.New("sim_manager", time.Minute)
-	errorsTotal := status.Counter("errors_total", "Ticks that failed").WithLabelValues()
+	errorsTotal := status.Counter("errors_total", "Ticks that failed, other than with processing stopped").WithLabelValues()
+	processingStopped := status.Gauge("processing_stopped",
+		"1 while processing is stopped on a day's tasks that failed with errors that aren't transient, otherwise 0").WithLabelValues()
 	leader := status.Gauge("leader", "1 if this replica holds the lock and runs the simulation, otherwise 0").WithLabelValues()
 	lagDays := status.Gauge("lag_days", "Simulated days the workers' daily tasks are behind the virtual clock").WithLabelValues()
 	workers := status.Gauge("workers", "The workers the manager has chosen").WithLabelValues()
@@ -110,6 +112,7 @@ func runManager(ctx context.Context, listen string, interval time.Duration, work
 			held.Release(context.Background())
 		}
 	}()
+	stops := &stopLog{log: log}
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
@@ -129,17 +132,24 @@ func runManager(ctx context.Context, listen string, interval time.Duration, work
 		start := time.Now()
 		if held == nil {
 			status.Tick()
-		} else if err := managerTick(ctx, m, status); err != nil {
-			tickSeconds.Observe(time.Since(start).Seconds())
-			log.Error("tick", "error", err)
-			errorsTotal.Inc()
-			// Processing stopped on failed tasks is shown in the status, the manager itself is healthy
-			status.Tick()
 		} else {
+			err := managerTick(ctx, m, status)
 			tickSeconds.Observe(time.Since(start).Seconds())
-			st := m.Status()
-			lagDays.Set(float64(st.LagDays))
-			workers.Set(float64(st.Workers))
+			stopped := stops.observe(err)
+			processingStopped.Set(health.Bool(stopped))
+			switch {
+			case stopped:
+				// Processing stopped on failed tasks is a state, logged when it changes and shown in the status and
+				// the gauge, the manager itself is healthy
+			case err != nil:
+				log.Error("tick", "error", err)
+				errorsTotal.Inc()
+			}
+			if err == nil || stopped {
+				st := m.Status()
+				lagDays.Set(float64(st.LagDays))
+				workers.Set(float64(st.Workers))
+			}
 			status.Tick()
 		}
 		select {
@@ -210,8 +220,12 @@ func runWorker(ctx context.Context, listen string, interval time.Duration, shard
 		if res.Task != nil || res.Votes > 0 {
 			taskSeconds.Observe(time.Since(start).Seconds())
 		}
+		var taskErr *worker.TaskError
 		if err != nil {
-			log.Error("tick", "error", err)
+			// A failed task is logged by the worker, with its date, shard and attempt
+			if !errors.As(err, &taskErr) {
+				log.Error("tick", "error", err)
+			}
 			errorsTotal.Inc()
 		}
 		if res.Task != nil && err == nil {

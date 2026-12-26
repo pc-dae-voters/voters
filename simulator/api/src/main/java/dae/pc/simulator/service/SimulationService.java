@@ -55,6 +55,13 @@ public class SimulationService {
         return manager.statusOrNull();
     }
 
+    /** Retries the failed daily tasks now, e.g. after processing stopped, returning how many and the manager's status. */
+    public Map<String, Object> retryFailed() {
+        int retried = manager.retry();
+        JsonNode status = manager.statusOrNull();
+        return status == null ? Map.of("retried", retried) : Map.of("retried", retried, "status", status);
+    }
+
     /** Daily totals, the last 90 days by default. */
     public List<Map<String, Object>> events(LocalDate from, LocalDate to) {
         if (from != null && to != null && from.isAfter(to)) {

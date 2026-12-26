@@ -349,6 +349,7 @@ voters/
 | `POST /api/simulator/clock/advance` | Takes `{to}` or `{days}`. Going backwards is `400`. |
 | `PUT /api/simulator/clock/paused` | |
 | `GET /api/simulator/workers`, `PUT /api/simulator/workers` | `GET` returns the manager's status: shards, constituencies and population per shard, current task and lag. `PUT` takes `{count}`, 1 to 32, which fixes the count, or 0 for the manager to choose it (step 4 in section 10.3). |
+| `POST /api/simulator/workers/retry` | Gives the failed daily tasks of the days not yet processed their attempts again and runs them now, clearing a processing stop (step 2 in section 10.3). Returns `{retried, status}`. |
 | `GET /api/simulator/config`, `PUT /api/simulator/config` | Population rates, voting profile, nominations and cap (10.6). Values are checked against their ranges. |
 | `GET /api/simulator/elections` | Upcoming and open elections, with their forecast settings. |
 | `GET /api/simulator/elections/{id}/forecast`, `PUT /api/simulator/elections/{id}/forecast` | Section 10.7. `PUT` returns `409` once polling day has started. |
@@ -365,13 +366,13 @@ This runs as one replica with the advisory lock, following the prober's manager.
 1. **Assigns ranges.** If the worker count or the population has changed, it splits the constituencies, ordered by id, into `count` contiguous ranges with roughly equal numbers of voters. It writes them to `sim_shards` with a new `epoch`, and scales the `sim-worker` StatefulSet through the Kubernetes scale subresource (RBAC as in the prober). Ranges only change between simulated days.
 2. **Runs daily processing.** For each day D after `processed_date` up to `sim_today`:
    - it creates a `DAILY` task for each shard, with that shard's share of the national immigration count;
-   - it waits until every task is `DONE`; a `FAILED` task is retried 3 times, then processing stops with an error shown in the UI;
+   - it waits until every task is `DONE`; a `FAILED` task is retried after a backoff, 10 seconds, a minute, then 5 minutes, from its `finished_at`. One that failed with a transient error, e.g. connection refused, a timeout or a 5xx response, is retried every 5 minutes for as long as it lasts; one that failed 3 times with another error stops processing, with the error shown in the UI, logged once and in the `sim_manager_processing_stopped` gauge, until it's retried through `POST /api/simulator/workers/retry`;
    - it runs the steps that cross ranges: `sync_citizen_users` and the `sim_events` totals;
    - it advances `processed_date`.
 3. **Applies the polling-day cap (D6).** From 18:00 the evening before polling day until the election is `CLOSED`, it sets `effective_rate = min(rate, pollingDayMaxRate)`, re-anchoring the clock. Afterwards it restores `rate`. If the day before polling day isn't processed yet, e.g. after advancing the clock on a slow database, it holds `effective_rate` at 1, real time, until it is: votes are cast only once that day is processed, so otherwise the polls could close before anyone voted.
 4. **Chooses the worker count.** Unless `workers.count` is set, it chooses the count, from `--min-workers` to `--max-workers` (`SIM_MIN_WORKERS` and `SIM_MAX_WORKERS`, 1 and 4 by default, 1 and 12 on EKS from the app's `simMaxWorkers` config), so each simulated day is processed in a small share of the real time it lasts, `86400 / effective_rate` seconds. After each day it updates that count's smoothed day time. It adds a worker when a day takes more than half the day's real time, or another day is already due, and doubles the count while two or more are; it removes one when a day takes less than 15%. It waits three days between changes, and it stops adding workers when the last ones didn't make the days at least 10% faster, as then the database, not the workers, is the limit. The status shows the count, the bounds, the reason for the last change and the day time.
 
-Its internal API (ClusterIP only, called by `sim-api`) has `GET /internal/status`, `POST /internal/reload` and `POST /internal/projection`. The projection uses the same forecast code as the workers, so there is one implementation of the model.
+Its internal API (ClusterIP only, called by `sim-api`) has `GET /internal/status`, `POST /internal/reload`, `POST /internal/retry` and `POST /internal/projection`. The projection uses the same forecast code as the workers, so there is one implementation of the model.
 
 ### 10.4 Simulator UI (React)
 

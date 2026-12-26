@@ -18,6 +18,17 @@ export default function WorkersPage({ canUpdate }) {
       setMessage({ ok: false, text: err.message });
     }
   };
+  const retry = async () => {
+    try {
+      const res = await sim('/workers/retry', { method: 'POST' });
+      setMessage({ ok: true, text: res.retried ? `${res.retried} failed task${res.retried === 1 ? '' : 's'} queued again`
+        : 'There are no failed tasks to retry' });
+      reload();
+    } catch (err) {
+      setMessage({ ok: false, text: err.message });
+    }
+  };
+  const failed = status?.shards?.some(s => s.task?.status === 'FAILED');
   const save = e => {
     e.preventDefault();
     request(Number(count));
@@ -29,6 +40,10 @@ export default function WorkersPage({ canUpdate }) {
       <div className="page-head"><div><h1>Workers</h1>
         <div className="muted">Each worker simulates a range of constituencies, balanced by voters · epoch {status.epoch}</div></div></div>
       {status.error && <div className="error">{status.error}</div>}
+      {status.retrying && <div className="note" role="status">{status.retrying}</div>}
+      {(status.error || failed) && <div className="card filters">
+        <button type="button" className="primary" disabled={!canUpdate} onClick={retry}>Retry failed tasks</button>
+        <span className="muted">Runs the failed tasks again now, with their attempts reset, once the cause is fixed</span></div>}
       {message && <div className={message.ok ? 'success' : 'error'} role="status">{message.text}</div>}
       <form className="card filters" onSubmit={save}>
         <label>Workers<input type="number" min="1" max="32" required value={count} placeholder={String(status.requestedWorkers)}

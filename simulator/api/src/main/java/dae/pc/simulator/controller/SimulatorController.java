@@ -86,6 +86,11 @@ public class SimulatorController {
         return simulation.setWorkers(request.count());
     }
 
+    @PostMapping("/workers/retry")
+    public Map<String, Object> retryFailed() {
+        return simulation.retryFailed();
+    }
+
     @GetMapping("/config")
     public Map<String, Object> config() {
         return settings.settings();
