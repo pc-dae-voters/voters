@@ -29,8 +29,8 @@ func (s *stopLog) observe(err error) bool {
 	}
 	if msg := stopped.Error(); msg != s.current {
 		s.log.Warn("processing stopped", "date", stopped.Date.Format(time.DateOnly), "failedTasks", stopped.Failed,
-			"attempts", manager.MaxAttempts, "error", stopped.Reason,
-			"action", "fix the cause, then retry the failed tasks from the simulator's Workers page")
+			"attempts", manager.MaxAttempts, "error", stopped.Reason, "retryAt", stopped.RetryAt.UTC().Format(time.RFC3339),
+			"action", "retried automatically every "+manager.StopCoolDown.String()+", or now from the simulator's Workers page")
 		s.current = msg
 	}
 	return true

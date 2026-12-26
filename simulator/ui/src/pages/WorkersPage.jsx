@@ -43,7 +43,7 @@ export default function WorkersPage({ canUpdate }) {
       {status.retrying && <div className="note" role="status">{status.retrying}</div>}
       {(status.error || failed) && <div className="card filters">
         <button type="button" className="primary" disabled={!canUpdate} onClick={retry}>Retry failed tasks</button>
-        <span className="muted">Runs the failed tasks again now, with their attempts reset, once the cause is fixed</span></div>}
+        <span className="muted">The manager retries failed tasks by itself, a stopped one every 30 minutes; this runs them again now, with their attempts reset</span></div>}
       {message && <div className={message.ok ? 'success' : 'error'} role="status">{message.text}</div>}
       <form className="card filters" onSubmit={save}>
         <label>Workers<input type="number" min="1" max="32" required value={count} placeholder={String(status.requestedWorkers)}

@@ -91,8 +91,20 @@ func TestRetryFailedDB(t *testing.T) {
 	exec("UPDATE sim_tasks SET attempts = $1, error = $2 WHERE shard = 0", MaxAttempts, notNull)
 	_, err = m.checkTasks(ctx, day)
 	var stopped *StoppedError
-	if !errors.As(err, &stopped) || stopped.Failed != 1 || stopped.Reason != notNull {
+	if !errors.As(err, &stopped) || stopped.Failed != 1 || stopped.Reason != notNull || stopped.RetryAt.IsZero() {
 		t.Fatalf("checkTasks after %d deterministic failures: %v, want a StoppedError", MaxAttempts, err)
+	}
+	// The manager retries a stop by itself after its cool-down, without POST /internal/retry
+	exec("UPDATE sim_tasks SET finished_at = now() - $1::interval WHERE shard = 0", (StopCoolDown + time.Second).String())
+	if _, err := m.checkTasks(ctx, day); err != nil {
+		t.Fatalf("processing is still stopped after the cool-down: %v", err)
+	}
+	if s, a := status(); s != "PENDING" || a != MaxAttempts {
+		t.Fatalf("a stopped task after its cool-down is %s with %d attempts, want PENDING with %d", s, a, MaxAttempts)
+	}
+	exec("UPDATE sim_tasks SET status = 'FAILED', finished_at = now() WHERE shard = 0")
+	if _, err := m.checkTasks(ctx, day); !errors.As(err, &stopped) {
+		t.Fatalf("a task that failed again after its cool-down: %v, want a StoppedError", err)
 	}
 	// Retrying gives it its attempts again and clears the stop, but leaves processed days alone
 	exec(`INSERT INTO sim_tasks (sim_date, shard, epoch, status, attempts, finished_at, error)

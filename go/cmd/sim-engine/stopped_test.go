@@ -15,7 +15,7 @@ func TestStopLog(t *testing.T) {
 	var buf bytes.Buffer
 	s := &stopLog{log: slog.New(slog.NewJSONHandler(&buf, nil))}
 	day := time.Date(2026, 12, 26, 0, 0, 0, 0, time.UTC)
-	stop := &manager.StoppedError{Date: day, Failed: 1, Reason: "population: deaths: ERROR: bad"}
+	stop := &manager.StoppedError{Date: day, Failed: 1, Reason: "population: deaths: ERROR: bad", RetryAt: day.Add(time.Hour)}
 	for i := 0; i < 100; i++ {
 		if !s.observe(stop) {
 			t.Fatal("a StoppedError isn't stopped")
