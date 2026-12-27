@@ -1,0 +1,55 @@
+# The New Relic Java agent's configuration, in the voters-api and voters-sim-api images, at /app/newrelic/newrelic.yml,
+# next to the agent, /app/newrelic/newrelic-agent.jar, the root pom's newrelic.version. The images' java command loads
+# the agent, which does nothing unless it is enabled. The environment variables override these settings:
+#   NEW_RELIC_AGENT_ENABLED   true to send the app's transactions, traces and errors to New Relic APM
+#   NEW_RELIC_LICENSE_KEY     the account's ingest licence key, from the newrelic-key secret's licenseKey
+#   NEW_RELIC_APP_NAME        the app's name in APM, e.g. voters-api
+#   NEW_RELIC_HOST            the collector, e.g. collector.eu01.nr-data.net for an EU account, the key's region by default
+#   NEW_RELIC_LABELS          e.g. cluster:kind;namespace:voters
+# See https://docs.newrelic.com/docs/apm/agents/java-agent/configuration/java-agent-configuration-config-file/ and
+# the README's Tracing section. The agent is independent of the OpenTelemetry tracing, TRACING_ENABLED, either or
+# both can be on.
+common: &default_settings
+  agent_enabled: false
+  license_key: ''
+  app_name: voters
+  # The pods' file systems are read only, the agent logs to the container's output, which Loki collects
+  log_file_name: STDOUT
+  log_level: info
+  high_security: false
+  distributed_tracing:
+    enabled: true
+  span_events:
+    enabled: true
+  transaction_tracer:
+    enabled: true
+    # Statements without their values, which can be a citizen's details
+    record_sql: obfuscated
+  # The request parameters, the authorization and cookie headers, which have tokens, and the request body aren't sent
+  attributes:
+    enabled: true
+    exclude:
+      - request.parameters.*
+      - request.headers.authorization
+      - request.headers.cookie
+      - request.headers.x-forwarded-for
+  error_collector:
+    enabled: true
+    ignore_status_codes: 401,404
+  # The logs go to Loki, through the cluster's collector, not to New Relic
+  application_logging:
+    enabled: true
+    forwarding:
+      enabled: false
+    metrics:
+      enabled: true
+  # No script in the pages, the web UIs are static files
+  browser_monitoring:
+    auto_instrument: false
+  send_jvm_props: false
+  # The OpenTelemetry spans go to the otel gateway, the agent leaves them alone
+  opentelemetry:
+    enabled: false
+
+production:
+  <<: *default_settings

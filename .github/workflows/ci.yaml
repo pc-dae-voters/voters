@@ -106,6 +106,7 @@ jobs:
       - name: Check the scripts and loaders compile
         run: |
           for script in bin/*.sh db/*.sh tests/bin/*.sh; do bash -n "${script}"; done
+          sh -n newrelic/run-java.sh
           python -m compileall -q db voters-cli tests/db
       # The runner image has no shellcheck and no sudo, it comes from its project's release
       - name: Install shellcheck
@@ -123,13 +124,15 @@ jobs:
           shellcheck --version
           shellcheck bin/make-data-subset.sh bin/kind-load-data.sh bin/build-images.sh bin/ci-changes.sh \
             bin/check-deploy.sh bin/ci-runs-on-test.sh bin/load-status.sh bin/mgr-vm-details.sh bin/mgr-ssh.sh \
-            bin/check-infra.sh tests/bin/*.sh
+            bin/check-infra.sh tests/bin/*.sh newrelic/run-java.sh
       - name: Test the data subset, the voters-loader Job's command, the loaders' order and the EKS load's status
         run: |
           tests/bin/make-data-subset-test.sh
           tests/bin/kind-load-data-test.sh
           tests/bin/load-data-test.sh
           tests/bin/load-status-test.sh
+      - name: Test the Spring images' entrypoint, which loads the New Relic agent only when it is enabled, and its configuration
+        run: tests/bin/run-java-test.sh
       - name: Test the con-postcodes loader's batches, errors and warnings, with a stand-in database
         run: |
           python -m pip install --quiet psycopg2-binary

@@ -11,9 +11,14 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/pc-dae-voters/voters/go/internal/tracing"
 	"github.com/pc-dae-voters/voters/go/internal/votersapi"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/propagation"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 )
 
 func TestShare(t *testing.T) {
@@ -108,5 +113,59 @@ func TestCastAPI(t *testing.T) {
 	voteErrors := testutil.ToFloat64(calls.Errors.WithLabelValues("vote"))
 	if logins != 5 || loginErrors != 1 || voteErrors != 2 {
 		t.Errorf("login requests %g, login errors %g, vote errors %g", logins, loginErrors, voteErrors)
+	}
+}
+
+// TestCastAPITraces checks each ballot is a trace of its own, linked to the caller's span, and voters-api gets its
+// trace context.
+func TestCastAPITraces(t *testing.T) {
+	recorder := tracetest.NewSpanRecorder()
+	previous := otel.GetTracerProvider()
+	otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder)))
+	defer otel.SetTracerProvider(previous)
+	otel.SetTextMapPropagator(propagation.TraceContext{})
+
+	var mu sync.Mutex
+	traces := map[string]bool{}
+	f := &fakeAPI{votes: map[string]int{}}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if tp := r.Header.Get("traceparent"); len(tp) >= 35 {
+			mu.Lock()
+			traces[tp[3:35]] = true
+			mu.Unlock()
+		}
+		f.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+	v := &Voter{Log: slog.New(slog.DiscardHandler), API: votersapi.New(srv.URL, 4),
+		Calls: votersapi.NewCalls(prometheus.NewRegistry(), "test")}
+	ctx, parent := tracing.Tracer().Start(context.Background(), "vote through the voters API")
+	if _, err := v.castAPI(ctx, apiBallot{contest: openContest{id: 7}, citizenID: 1, candidate: 70}); err != nil {
+		t.Fatal(err)
+	}
+	parent.End()
+
+	var ballot sdktrace.ReadOnlySpan
+	for _, s := range recorder.Ended() {
+		if s.Name() == "ballot" {
+			ballot = s
+		}
+	}
+	if ballot == nil {
+		t.Fatal("no ballot span")
+	}
+	if ballot.SpanContext().TraceID() == parent.SpanContext().TraceID() || ballot.Parent().IsValid() {
+		t.Error("the ballot isn't a trace of its own")
+	}
+	if len(ballot.Links()) != 1 || ballot.Links()[0].SpanContext.SpanID() != parent.SpanContext().SpanID() {
+		t.Errorf("links %v, want the caller's span", ballot.Links())
+	}
+	for _, kv := range ballot.Attributes() {
+		if kv.Key == "sim.ballot.outcome" && kv.Value.AsString() != "cast" {
+			t.Errorf("outcome %s", kv.Value.AsString())
+		}
+	}
+	if !traces[ballot.SpanContext().TraceID().String()] || len(traces) != 1 {
+		t.Errorf("voters-api got traces %v, want the ballot's, %s", traces, ballot.SpanContext().TraceID())
 	}
 }

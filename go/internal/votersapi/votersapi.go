@@ -12,6 +12,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/pc-dae-voters/voters/go/internal/tracing"
 )
 
 // Client calls the voters API at BaseURL, e.g. http://voters-api:8080.
@@ -20,11 +22,12 @@ type Client struct {
 	HTTP    *http.Client
 }
 
-// New is a client with the most connections to the API that will be open at once.
+// New is a client with the most connections to the API that will be open at once. Its calls pass on the trace
+// context, so voters-api's spans join the caller's trace.
 func New(baseURL string, conns int) *Client {
 	t := http.DefaultTransport.(*http.Transport).Clone()
 	t.MaxIdleConns, t.MaxIdleConnsPerHost = conns, conns
-	return &Client{BaseURL: strings.TrimRight(baseURL, "/"), HTTP: &http.Client{Timeout: 30 * time.Second, Transport: t}}
+	return &Client{BaseURL: strings.TrimRight(baseURL, "/"), HTTP: &http.Client{Timeout: 30 * time.Second, Transport: tracing.Transport(t)}}
 }
 
 // StatusError is a response other than 2xx.

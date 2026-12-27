@@ -15,6 +15,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/pc-dae-voters/voters/go/internal/tracing"
 )
 
 const (
@@ -59,7 +61,7 @@ func InCluster() (*Client, error) {
 		token:     strings.TrimSpace(string(token)),
 		http: &http.Client{
 			Timeout:   30 * time.Second,
-			Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}},
+			Transport: tracing.Transport(&http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}}),
 		},
 	}, nil
 }

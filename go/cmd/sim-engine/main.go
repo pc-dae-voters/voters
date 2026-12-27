@@ -27,8 +27,10 @@ import (
 	"github.com/pc-dae-voters/voters/go/internal/k8s"
 	"github.com/pc-dae-voters/voters/go/internal/lock"
 	"github.com/pc-dae-voters/voters/go/internal/manager"
+	"github.com/pc-dae-voters/voters/go/internal/tracing"
 	"github.com/pc-dae-voters/voters/go/internal/votersapi"
 	"github.com/pc-dae-voters/voters/go/internal/worker"
+	"go.opentelemetry.io/otel/codes"
 )
 
 var version = "dev"
@@ -50,7 +52,12 @@ func main() {
 	log := slog.New(slog.NewJSONHandler(os.Stdout, nil)).With("mode", *mode)
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	var err error
+	shutdownTracing, err := tracing.Start(ctx, "sim-"+*mode, version, log)
+	if err != nil {
+		log.Error("sim-engine stopped", "error", err)
+		os.Exit(1)
+	}
+	defer shutdownTracing(context.Background())
 	switch *mode {
 	case "manager":
 		err = runManager(ctx, *listen, *interval, *workerSet, log)
@@ -66,7 +73,8 @@ func main() {
 }
 
 func serve(listen string, mux *http.ServeMux, log *slog.Logger) func() {
-	server := &http.Server{Addr: listen, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	// The internal API's requests continue sim-api's traces, the probes and metrics aren't traced
+	server := &http.Server{Addr: listen, Handler: tracing.Handler(mux), ReadHeaderTimeout: 5 * time.Second}
 	go func() {
 		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Error("http server", "error", err)
@@ -166,11 +174,19 @@ func runManager(ctx context.Context, listen string, interval time.Duration, work
 // manager.DaysPerTick days, and one day can add thousands of users, so it can run for minutes.
 const managerTickLimit = 20 * time.Minute
 
-// managerTick runs the manager's tick, the probes report healthy while it runs, up to managerTickLimit.
+// managerTick runs the manager's tick, the probes report healthy while it runs, up to managerTickLimit. A tick is a
+// trace of its own, with the database queries and the calls to the Kubernetes API as its spans.
 func managerTick(ctx context.Context, m *manager.Manager, status *health.Server) error {
 	done := status.Busy(managerTickLimit)
 	defer done()
-	return m.Tick(ctx)
+	ctx, span := tracing.Tracer().Start(ctx, "sim-manager tick")
+	defer span.End()
+	err := m.Tick(ctx)
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+	}
+	return err
 }
 
 func runWorker(ctx context.Context, listen string, interval time.Duration, shardFlag int, votersAPI string, log *slog.Logger) error {

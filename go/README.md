@@ -72,6 +72,10 @@ The manager chooses the worker count, from `--min-workers` to `--max-workers` (`
 
 On a small database a day takes about a second. On polling day the clock runs no faster than `pollingDayMaxRate`, from 18:00 the evening before. Until the day before polling day is processed it runs at real time, so a processing backlog can't close the polls before anyone voted. On a db.t3.micro RDS instance with the 86,000 voter subset a day takes about 12 seconds.
 
+## Tracing
+
+With `TRACING_ENABLED=true` the binaries send OpenTelemetry traces with OTLP over HTTP to `OTEL_EXPORTER_OTLP_ENDPOINT`, see `internal/tracing` and the top-level README's Tracing section. A tick, a daily task and its steps, a request to sim-manager's internal API, and each ballot cast through the voters API are traces, with their database queries, `tracing.QueryTracer`, and calls to voters-api as spans. A query is only a span inside one of those, so an idle loop's polling makes none. `OTEL_TRACES_SAMPLER_ARG`, default 0.1, is the share of the traces they start that are kept. A trace a caller started, e.g. sim-api's, keeps the caller's decision, and voters-api's spans join a ballot's trace. The spans have the SQL statements, never their arguments, and the contest, never the citizen.
+
 ## Known limitations
 
 - Marriages only match partners within a worker's range (D15).
@@ -101,3 +105,4 @@ On a small database a day takes about a second. On polling day the clock runs no
 |---|---|---|---|---|---|---|
 | IDR-001 | docs/spec/elections.md v0.2 | Specification | voters repository | 10 December 2026 | Internal | The behaviour described |
 | IDR-002 | go/ sources and test runs on a local database | Code File | voters repository | 10 December 2026 | Internal | The packages, commands and timings |
+| IDR-003 | Add Tracing to voter processes, issue #45, and go/internal/tracing | GitHub issue, Code File | Paul Carlton, voters repository | 27 December 2026 | Internal | The Tracing section, drafted by Claude Opus 5.5 on 27 December 2026, unreviewed AI output |

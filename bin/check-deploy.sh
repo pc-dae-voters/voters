@@ -6,10 +6,12 @@
 # podManagementPolicy: Parallel, so a new image tag replaces a pod stuck pulling an image, see deploy/kind/README.md.
 # Checks the apps' pods, SCRAPED, have the prometheus.io annotations the cluster's collector scrapes their metrics by,
 # with a port one of their containers has, and that no Service exposes the Spring apps' management port, 8081, so the
-# ingress can't serve their health checks and metrics.
+# ingress can't serve their health checks and metrics. Checks the apps' tracing settings, see deploy/tracing: each
+# has TRACING_ENABLED and the booleans and numbers from the app's config ConfigMap, and the Spring apps have the New
+# Relic agent's settings, with the licence key from the optional newrelic-key secret.
 # Run by CI, see .github/workflows/ci.yaml
 # Usage: bin/check-deploy.sh [<folder>...], default deploy/kind deploy/eks. Needs kubectl, flux, kubeconform and yq
-# Version: 1.2
+# Version: 1.3
 
 set -euo pipefail
 
@@ -26,6 +28,9 @@ export appName=voters nameSpace=voters dnsSuffix=kubernetes.local.internal ingre
 
 # The apps whose metrics the cluster's collector scrapes, see the apps' pod templates' prometheus.io annotations
 SCRAPED="voters-api sim-api election-manager sim-manager sim-worker"
+# The apps that send traces, and those that can load the New Relic Java agent
+TRACED="${SCRAPED}"
+NEW_RELIC="voters-api sim-api"
 MANAGEMENT_PORT=8081
 
 WORK="$(mktemp -d)"
@@ -52,6 +57,34 @@ for folder in "$@"; do
         fi
         if ! grep -qx -- "${port}" <<< "${ports}"; then
             echo "${app}'s prometheus.io/port annotation, ${port}, isn't one of its containers' ports: ${ports//$'\n'/ }" >&2
+            exit 1
+        fi
+    done
+    for app in ${TRACED}; do
+        env=".spec.template.spec.containers[0].env[]"
+        workload="select((.kind == \"Deployment\" or .kind == \"StatefulSet\") and .metadata.name == \"${app}\")"
+        from_config="$(yq -N "${workload} | ${env} | select(.name == \"TRACING_ENABLED\") | .valueFrom.configMapKeyRef | .name + \"/\" + .key + \"/\" + (.optional | tostring)" \
+            "${WORK}/substituted.yaml")"
+        if [[ "${from_config}" != "${appName}-config/votersTracing/true" ]]; then
+            echo "${app}'s TRACING_ENABLED must come from the optional key votersTracing of ${appName}-config, see deploy/tracing, not ${from_config:-nothing}" >&2
+            exit 1
+        fi
+        endpoint="$(yq -N "${workload} | ${env} | select(.name == \"OTEL_EXPORTER_OTLP_ENDPOINT\") | .value" "${WORK}/substituted.yaml")"
+        if [[ ! "${endpoint}" =~ ^https?://[^/]+:[0-9]+$ ]]; then
+            echo "${app}'s OTEL_EXPORTER_OTLP_ENDPOINT, ${endpoint:-none}, must be a collector's http://<host>:<port>" >&2
+            exit 1
+        fi
+    done
+    for app in ${NEW_RELIC}; do
+        workload="select(.kind == \"Deployment\" and .metadata.name == \"${app}\")"
+        key="$(yq -N "${workload} | .spec.template.spec.containers[0].env[] | select(.name == \"NEW_RELIC_LICENSE_KEY\") | .valueFrom.secretKeyRef | .name + \"/\" + .key + \"/\" + (.optional | tostring)" \
+            "${WORK}/substituted.yaml")"
+        enabled="$(yq -N "${workload} | .spec.template.spec.containers[0].env[] | select(.name == \"NEW_RELIC_AGENT_ENABLED\") | .valueFrom.configMapKeyRef.key" \
+            "${WORK}/substituted.yaml")"
+        name="$(yq -N "${workload} | .spec.template.spec.containers[0].env[] | select(.name == \"NEW_RELIC_APP_NAME\") | .value" \
+            "${WORK}/substituted.yaml")"
+        if [[ "${key}" != "newrelic-key/licenseKey/true" || "${enabled}" != "votersNewRelic" || "${name}" != "${app}" ]]; then
+            echo "${app} needs NEW_RELIC_LICENSE_KEY from the optional newrelic-key secret's licenseKey, not ${key:-nothing}, NEW_RELIC_AGENT_ENABLED from votersNewRelic, not ${enabled:-nothing}, and NEW_RELIC_APP_NAME ${app}, not ${name:-nothing}, see deploy/tracing" >&2
             exit 1
         fi
     done
