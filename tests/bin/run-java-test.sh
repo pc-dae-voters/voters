@@ -59,8 +59,10 @@ for want in "agent_enabled=false" "log_file_name=STDOUT" "transaction_tracer.rec
         fail "newrelic.yml's ${key} is $(setting "${key}"), want ${want#*=}"
     fi
 done
+# Read first, as grep -q stopping at the first match would fail yq's write, and the pipeline, with pipefail
+excludes="$(yq -r '.common.attributes.exclude[]' "${CONFIG}")"
 for excluded in "request.parameters.*" "request.headers.authorization" "request.headers.cookie"; do
-    if ! yq -r '.common.attributes.exclude[]' "${CONFIG}" | grep -qxF "${excluded}"; then
+    if ! grep -qxF "${excluded}" <<< "${excludes}"; then
         fail "newrelic.yml's attributes.exclude doesn't have ${excluded}"
     fi
 done
