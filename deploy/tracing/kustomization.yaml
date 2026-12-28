@@ -1,6 +1,7 @@
 # Tracing and New Relic APM for the apps, a component deploy/kind and deploy/eks use, see README.md's Tracing section.
 # Both are off by default, the app's config in the cluster repository's apps.yaml turns them on. The settings that are
-# booleans or numbers come from the app's config ConfigMap, ${appName}-config, as a substituted one wouldn't be a string:
+# booleans or numbers come from the app's config ConfigMap, app-vars-${appName}, which the cluster repository's apps
+# ResourceSet makes from the app's config, as a substituted one wouldn't be a string:
 #   votersTracing           "true" to send the apps' OpenTelemetry traces with OTLP to votersOtelEndpoint, the otel
 #                           gateway, which sends them to Tempo and New Relic, once it has a traces pipeline, see
 #                           pc-dae/observability's otel README
@@ -27,7 +28,7 @@ patches:
           name: TRACING_ENABLED
           valueFrom:
             configMapKeyRef:
-              name: ${appName}-config
+              name: app-vars-${appName}
               key: votersTracing
               optional: true
       - op: add
@@ -41,7 +42,7 @@ patches:
           name: OTEL_TRACES_SAMPLER_ARG
           valueFrom:
             configMapKeyRef:
-              name: ${appName}-config
+              name: app-vars-${appName}
               key: votersTraceRatio
               optional: true
       - op: add
@@ -55,7 +56,7 @@ patches:
           name: NEW_RELIC_AGENT_ENABLED
           valueFrom:
             configMapKeyRef:
-              name: ${appName}-config
+              name: app-vars-${appName}
               key: votersNewRelic
               optional: true
       - op: add
@@ -103,7 +104,7 @@ patches:
           name: TRACING_ENABLED
           valueFrom:
             configMapKeyRef:
-              name: ${appName}-config
+              name: app-vars-${appName}
               key: votersTracing
               optional: true
       - op: add
@@ -117,7 +118,7 @@ patches:
           name: OTEL_TRACES_SAMPLER_ARG
           valueFrom:
             configMapKeyRef:
-              name: ${appName}-config
+              name: app-vars-${appName}
               key: votersTickTraceRatio
               optional: true
       - op: add

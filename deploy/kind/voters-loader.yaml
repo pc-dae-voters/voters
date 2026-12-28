@@ -34,25 +34,25 @@ spec:
             - name: NUM_PEOPLE
               valueFrom:
                 configMapKeyRef:
-                  name: ${appName}-config
+                  name: app-vars-${appName}
                   key: votersPeople
                   optional: true
             - name: ADDRESS_FILES
               valueFrom:
                 configMapKeyRef:
-                  name: ${appName}-config
+                  name: app-vars-${appName}
                   key: votersAddressFiles
                   optional: true
             - name: NAMES_SAMPLE
               valueFrom:
                 configMapKeyRef:
-                  name: ${appName}-config
+                  name: app-vars-${appName}
                   key: votersNamesSample
                   optional: true
             - name: FULL_DATA
               valueFrom:
                 configMapKeyRef:
-                  name: ${appName}-config
+                  name: app-vars-${appName}
                   key: votersFullData
                   optional: true
             - name: DATA_DIR
