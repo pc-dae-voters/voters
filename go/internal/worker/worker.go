@@ -19,7 +19,11 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/pc-dae-voters/voters/go/internal/db"
 	"github.com/pc-dae-voters/voters/go/internal/simconfig"
+	"github.com/pc-dae-voters/voters/go/internal/tracing"
 	"github.com/pc-dae-voters/voters/go/internal/transient"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // Task is a claimed daily task and the worker's range.
@@ -149,13 +153,24 @@ func (w *Worker) claim(ctx context.Context, epoch int) (*Task, error) {
 	return t, nil
 }
 
-// run runs the task's steps in one transaction with the task's completion, or records the failure.
-func (w *Worker) run(ctx context.Context, t *Task) (Counts, error) {
+// run runs the task's steps in one transaction with the task's completion, or records the failure. A task is a trace
+// of its own, with a span for each step, and the steps' queries and calls to the voters API in them.
+func (w *Worker) run(ctx context.Context, t *Task) (_ Counts, err error) {
 	counts := Counts{}
 	started := time.Now()
-	err := pgx.BeginFunc(ctx, w.Pool, func(tx pgx.Tx) error {
+	ctx, span := tracing.Tracer().Start(ctx, "daily task", trace.WithAttributes(
+		attribute.Int64("sim.task.id", t.ID), attribute.String("sim.date", t.Date.Format(time.DateOnly)),
+		attribute.Int("sim.shard", t.Shard), attribute.Int("sim.epoch", t.Epoch), attribute.Int("sim.attempt", t.Attempt)))
+	defer func() {
+		if err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
+		}
+		span.End()
+	}()
+	err = pgx.BeginFunc(ctx, w.Pool, func(tx pgx.Tx) error {
 		for _, s := range w.Steps {
-			if err := s.Run(ctx, tx, t, counts); err != nil {
+			if err := w.step(ctx, tx, t, s, counts); err != nil {
 				return fmt.Errorf("%s: %w", s.Name, err)
 			}
 		}
@@ -183,4 +198,16 @@ func (w *Worker) run(ctx context.Context, t *Task) (Counts, error) {
 	w.Log.Info("task done", "date", t.Date.Format(time.DateOnly), "attempt", t.Attempt, "seconds",
 		time.Since(started).Round(time.Millisecond).Seconds(), "counts", counts)
 	return counts, nil
+}
+
+// step runs one of the task's steps in its own span.
+func (w *Worker) step(ctx context.Context, tx pgx.Tx, t *Task, s Step, counts Counts) error {
+	ctx, span := tracing.Tracer().Start(ctx, "step "+s.Name)
+	defer span.End()
+	err := s.Run(ctx, tx, t, counts)
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+	}
+	return err
 }

@@ -14,6 +14,10 @@
     <properties>
         <java.version>21</java.version>
         <jacoco.version>0.8.12</jacoco.version>
+        <!-- JDBC spans, the 1.1 releases are for Spring Boot 3.4 -->
+        <datasource-micrometer.version>1.1.2</datasource-micrometer.version>
+        <!-- The New Relic Java agent in the voters-api and voters-sim-api images, see newrelic/newrelic.yml -->
+        <newrelic.version>9.6.0</newrelic.version>
         <maven.compiler.source>21</maven.compiler.source>
         <maven.compiler.target>21</maven.compiler.target>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
@@ -27,9 +31,45 @@
                 <scope>import</scope>
                 <type>pom</type>
             </dependency>
+            <dependency>
+                <groupId>net.ttddyy.observation</groupId>
+                <artifactId>datasource-micrometer-spring-boot</artifactId>
+                <version>${datasource-micrometer.version}</version>
+            </dependency>
         </dependencies>
     </dependencyManagement>
     <build>
+        <pluginManagement>
+            <plugins>
+                <!-- Copies the New Relic Java agent to target/newrelic/newrelic-agent.jar, for the module's image, see
+                     its Dockerfile and newrelic/newrelic.yml. The modules that have an image use it -->
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-dependency-plugin</artifactId>
+                    <version>3.8.1</version>
+                    <executions>
+                        <execution>
+                            <id>newrelic-agent</id>
+                            <phase>package</phase>
+                            <goals>
+                                <goal>copy</goal>
+                            </goals>
+                            <configuration>
+                                <artifactItems>
+                                    <artifactItem>
+                                        <groupId>com.newrelic.agent.java</groupId>
+                                        <artifactId>newrelic-agent</artifactId>
+                                        <version>${newrelic.version}</version>
+                                        <destFileName>newrelic-agent.jar</destFileName>
+                                    </artifactItem>
+                                </artifactItems>
+                                <outputDirectory>${project.build.directory}/newrelic</outputDirectory>
+                            </configuration>
+                        </execution>
+                    </executions>
+                </plugin>
+            </plugins>
+        </pluginManagement>
         <plugins>
             <plugin>
                 <groupId>org.sonarsource.scanner.maven</groupId>

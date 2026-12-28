@@ -12,6 +12,9 @@ resources:
   - voters-data.yaml
   - voters-db.yaml
   - voters-loader.yaml
+# Tracing and New Relic APM, off unless the app's config turns them on, see deploy/tracing
+components:
+  - ../tracing
 # A kind cluster's node has few CPUs, and its CPU requests, not its use, kept the ARC runners Pending. These idle at
 # under 10m, so they request half of what ../api and ../sim, which the EKS cluster deploys too, give them. Their limits
 # are unchanged, a pod short of CPU only runs slower

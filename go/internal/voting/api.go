@@ -10,7 +10,11 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/pc-dae-voters/voters/go/internal/forecast"
 	"github.com/pc-dae-voters/voters/go/internal/simconfig"
+	"github.com/pc-dae-voters/voters/go/internal/tracing"
 	"github.com/pc-dae-voters/voters/go/internal/votersapi"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // apiBallot is a vote to cast through the voters API.
@@ -29,6 +33,17 @@ const (
 	skipped
 	failed
 )
+
+// String is the outcome's name, as in the api_votes_total metric's label.
+func (o outcome) String() string {
+	switch o {
+	case cast:
+		return "cast"
+	case skipped:
+		return "skipped"
+	}
+	return "failed"
+}
 
 // Share splits budget between the needs in proportion, each at most its need, the total at most budget.
 func Share(needs []int64, budget int64) []int64 {
@@ -86,6 +101,11 @@ func (v *Voter) voteAPI(ctx context.Context, contests []openContest, weights map
 	if len(ballots) == 0 {
 		return 0, nil
 	}
+	// Each ballot is a trace of its own, linked to this span, as a tick's hundreds of ballots, with voters-api's spans,
+	// would be too big a trace
+	ctx, span := tracing.Tracer().Start(ctx, "vote through the voters API",
+		trace.WithAttributes(attribute.Int("sim.ballots", len(ballots)), attribute.Int("sim.contests", len(contests))))
+	defer span.End()
 
 	start := time.Now()
 	outcomes := make([]outcome, len(ballots))
@@ -130,8 +150,12 @@ func (v *Voter) voteAPI(ctx context.Context, contests []openContest, weights map
 	} else {
 		v.Log.Info("voted through the voters API", attrs...)
 	}
+	span.SetAttributes(attribute.Int("sim.ballots.cast", counts[cast]), attribute.Int("sim.ballots.skipped", counts[skipped]),
+		attribute.Int("sim.ballots.failed", counts[failed]))
 	if counts[cast] == 0 && counts[failed] > 0 {
-		return 0, fmt.Errorf("no votes cast through the voters API: %w", firstErr)
+		err := fmt.Errorf("no votes cast through the voters API: %w", firstErr)
+		span.SetStatus(codes.Error, err.Error())
+		return 0, err
 	}
 	return counts[cast], nil
 }
@@ -151,11 +175,22 @@ func (v *Voter) chooseVoters(ctx context.Context, c openContest, n int64) ([]int
 	return pgx.CollectRows(rows, pgx.RowTo[int])
 }
 
-// castAPI signs the voter in, gets their ballot, votes and signs out, timing each call.
-func (v *Voter) castAPI(ctx context.Context, b apiBallot) (outcome, error) {
+// castAPI signs the voter in, gets their ballot, votes and signs out, timing each call, in a trace of its own, linked
+// to the caller's span. The span has the contest, not the citizen.
+func (v *Voter) castAPI(ctx context.Context, b apiBallot) (o outcome, err error) {
+	ctx, span := tracing.Tracer().Start(ctx, "ballot", trace.WithNewRoot(), trace.WithLinks(trace.LinkFromContext(ctx)),
+		trace.WithAttributes(attribute.Int("sim.contest.id", b.contest.id)))
+	defer func() {
+		span.SetAttributes(attribute.String("sim.ballot.outcome", o.String()))
+		if err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
+		}
+		span.End()
+	}()
 	id := strconv.Itoa(b.citizenID)
 	var token string
-	err := v.Calls.Timed("login", func() (err error) {
+	err = v.Calls.Timed("login", func() (err error) {
 		token, err = v.API.Login(ctx, id, "password-"+id)
 		return err
 	})

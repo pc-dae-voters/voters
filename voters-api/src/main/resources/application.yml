@@ -73,6 +73,27 @@ management:
       # Buckets, so dashboards can show the requests' 95th and 99th percentiles
       percentiles-histogram:
         http.server.requests: true
+  # Tracing, off unless TRACING_ENABLED is true: the requests', outbound calls', scheduled tasks' and, see jdbc below,
+  # the JDBC queries' spans go with OTLP over HTTP to OTEL_EXPORTER_OTLP_ENDPOINT, e.g. the cluster's otel gateway,
+  # http://gateway-collector.otel.svc:4318, which sends them to Tempo and New Relic. A request that carries a W3C
+  # traceparent, e.g. a simulated voter's from sim-worker, continues the caller's trace and keeps its sampling
+  # decision, the others are sampled at OTEL_TRACES_SAMPLER_ARG. The logs have the trace and span ids. The probes and
+  # metrics aren't traced, see TracingConfig. README.md's Tracing section has the settings
+  tracing:
+    enabled: ${TRACING_ENABLED:false}
+    sampling:
+      probability: ${OTEL_TRACES_SAMPLER_ARG:1.0}
+  otlp:
+    tracing:
+      endpoint: ${OTEL_EXPORTER_OTLP_ENDPOINT:http://localhost:4318}/v1/traces
+
+# The JDBC queries' spans, with datasource-micrometer, only when tracing is on. The statements have placeholders, never
+# the parameters' values, which can be a citizen's details
+jdbc:
+  datasource-proxy:
+    enabled: ${TRACING_ENABLED:false}
+    include-parameter-values: false
+  includes: query
 
 springdoc:
   swagger-ui:

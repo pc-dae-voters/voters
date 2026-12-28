@@ -1,0 +1,127 @@
+# Tracing and New Relic APM for the apps, a component deploy/kind and deploy/eks use, see README.md's Tracing section.
+# Both are off by default, the app's config in the cluster repository's apps.yaml turns them on. The settings that are
+# booleans or numbers come from the app's config ConfigMap, ${appName}-config, as a substituted one wouldn't be a string:
+#   votersTracing           "true" to send the apps' OpenTelemetry traces with OTLP to votersOtelEndpoint, the otel
+#                           gateway, which sends them to Tempo and New Relic, once it has a traces pipeline, see
+#                           pc-dae/observability's otel README
+#   votersOtelEndpoint      the collector, default http://gateway-collector.otel.svc:4318, the gateway's OTLP/HTTP port
+#   votersTraceRatio        the share of voters-api's and sim-api's requests traced, when the caller didn't decide,
+#                           default 1.0, all of them
+#   votersTickTraceRatio    the share of the Go programs' ticks, daily tasks and simulated ballots traced, default 0.1,
+#                           as there are thousands an hour. A traced ballot's voters-api requests are traced too
+#   votersNewRelic          "true" to load the New Relic Java agent in voters-api and sim-api, which sends their
+#                           transactions, traces and errors to New Relic APM, with the newrelic-key secret's licenceKey,
+#                           an optional secret in the app's namespace, as the otel app's
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+patches:
+  # The Spring apps: Micrometer Tracing's OTLP exporter, see their application.yml, and the New Relic agent, see
+  # newrelic/newrelic.yml and newrelic/run-java.sh
+  - target:
+      kind: Deployment
+      name: (voters-api|sim-api)
+    patch: |
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: TRACING_ENABLED
+          valueFrom:
+            configMapKeyRef:
+              name: ${appName}-config
+              key: votersTracing
+              optional: true
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: OTEL_EXPORTER_OTLP_ENDPOINT
+          value: ${votersOtelEndpoint:=http://gateway-collector.otel.svc:4318}
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: OTEL_TRACES_SAMPLER_ARG
+          valueFrom:
+            configMapKeyRef:
+              name: ${appName}-config
+              key: votersTraceRatio
+              optional: true
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: OTEL_RESOURCE_ATTRIBUTES
+          value: service.namespace=${nameSpace}
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: NEW_RELIC_AGENT_ENABLED
+          valueFrom:
+            configMapKeyRef:
+              name: ${appName}-config
+              key: votersNewRelic
+              optional: true
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: NEW_RELIC_LICENSE_KEY
+          valueFrom:
+            secretKeyRef:
+              name: newrelic-key
+              key: licenseKey
+              optional: true
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: NEW_RELIC_LABELS
+          value: namespace:${nameSpace}
+  # The New Relic agent's name for each app
+  - target:
+      kind: Deployment
+      name: voters-api
+    patch: |
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: NEW_RELIC_APP_NAME
+          value: voters-api
+  - target:
+      kind: Deployment
+      name: sim-api
+    patch: |
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: NEW_RELIC_APP_NAME
+          value: sim-api
+  # The Go programs: the OpenTelemetry SDK's OTLP exporter, see go/internal/tracing, which samples a share of the traces
+  # they start, OTEL_TRACES_SAMPLER_ARG or 0.1, and keeps a caller's decision, e.g. sim-api's call to sim-manager
+  - target:
+      kind: (Deployment|StatefulSet)
+      name: (election-manager|sim-manager|sim-worker)
+    patch: |
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: TRACING_ENABLED
+          valueFrom:
+            configMapKeyRef:
+              name: ${appName}-config
+              key: votersTracing
+              optional: true
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: OTEL_EXPORTER_OTLP_ENDPOINT
+          value: ${votersOtelEndpoint:=http://gateway-collector.otel.svc:4318}
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: OTEL_TRACES_SAMPLER_ARG
+          valueFrom:
+            configMapKeyRef:
+              name: ${appName}-config
+              key: votersTickTraceRatio
+              optional: true
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: OTEL_RESOURCE_ATTRIBUTES
+          value: service.namespace=${nameSpace}

@@ -7,6 +7,8 @@
 !simulator/api/pom.xml
 !simulator/api/src
 !simulator/ui
+!newrelic/newrelic.yml
+!newrelic/run-java.sh
 simulator/ui/node_modules
 simulator/ui/dist
 simulator/api/src/main/resources/static/simulator

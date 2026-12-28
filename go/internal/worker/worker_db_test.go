@@ -13,6 +13,10 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/codes"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 )
 
 // TestFailedTaskLogged runs a failing task against a scratch schema, in the database SIM_TEST_DATABASE_URL names, and
@@ -46,6 +50,10 @@ func TestFailedTaskLogged(t *testing.T) {
 		}
 	}
 	defer pool.Exec(context.Background(), "DROP SCHEMA sim_worker_test CASCADE")
+	recorder := tracetest.NewSpanRecorder()
+	previous := otel.GetTracerProvider()
+	otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder)))
+	defer otel.SetTracerProvider(previous)
 	var buf bytes.Buffer
 	refused := errors.New(`Post "http://voters-api:8080/api/auth/login": dial tcp 10.96.132.153:8080: connect: connection refused`)
 	w := &Worker{Pool: pool, Log: slog.New(slog.NewJSONHandler(&buf, nil)).With("shard", 2), Shard: 2,
@@ -73,5 +81,17 @@ func TestFailedTaskLogged(t *testing.T) {
 		if !strings.Contains(log, want) {
 			t.Errorf("the log has no %s: %s", want, log)
 		}
+	}
+	// The task's trace: its span, failed, with the step's
+	spans := map[string]sdktrace.ReadOnlySpan{}
+	for _, s := range recorder.Ended() {
+		spans[s.Name()] = s
+	}
+	taskSpan, step := spans["daily task"], spans["step population"]
+	if taskSpan == nil || step == nil {
+		t.Fatalf("spans %v, want the daily task's and its step's", spans)
+	}
+	if taskSpan.Status().Code != codes.Error || step.Parent().SpanID() != taskSpan.SpanContext().SpanID() {
+		t.Errorf("task span status %v, step's parent %s", taskSpan.Status(), step.Parent().SpanID())
 	}
 }

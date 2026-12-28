@@ -10,6 +10,9 @@ resources:
   - ../election-manager
   - ../sim
   - ../../debug
+# Tracing and New Relic APM, off unless the app's config turns them on, see deploy/tracing
+components:
+  - ../tracing
 patches:
   - target:
       kind: Deployment

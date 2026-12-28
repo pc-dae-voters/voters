@@ -23,7 +23,12 @@ RUN mvn -B -q -pl simulator/api -am package -DskipTests
 FROM eclipse-temurin:21-jre
 RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin simulator
 COPY --from=build /src/simulator/api/target/sim-api-*.jar /app/sim-api.jar
+# The New Relic Java agent and its configuration, loaded by run-java.sh when NEW_RELIC_AGENT_ENABLED is true, see
+# newrelic/newrelic.yml
+COPY --from=build /src/simulator/api/target/newrelic/newrelic-agent.jar /app/newrelic/newrelic-agent.jar
+COPY newrelic/newrelic.yml /app/newrelic/newrelic.yml
+COPY newrelic/run-java.sh /app/run-java.sh
 USER 10001
 # The API, and the management port: health checks and metrics
 EXPOSE 8080 8081
-ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-jar", "/app/sim-api.jar"]
+ENTRYPOINT ["/app/run-java.sh", "/app/sim-api.jar"]

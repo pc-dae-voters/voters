@@ -9,15 +9,18 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/pc-dae-voters/voters/go/internal/tracing"
 )
 
-// Open connects to the database, waiting for it for up to the timeout.
+// Open connects to the database, waiting for it for up to the timeout. Its queries are traced, see tracing.QueryTracer.
 func Open(ctx context.Context, maxConns int32, timeout time.Duration) (*pgxpool.Pool, error) {
 	config, err := pgxpool.ParseConfig("")
 	if err != nil {
 		return nil, fmt.Errorf("database configuration: %w", err)
 	}
 	config.MaxConns = maxConns
+	// Queries are spans inside a traced span, e.g. a tick's, see tracing.QueryTracer
+	config.ConnConfig.Tracer = tracing.QueryTracer{}
 	deadline := time.Now().Add(timeout)
 	for {
 		pool, err := pgxpool.NewWithConfig(ctx, config)

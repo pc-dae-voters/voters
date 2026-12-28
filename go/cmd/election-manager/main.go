@@ -20,8 +20,10 @@ import (
 	"github.com/pc-dae-voters/voters/go/internal/elections"
 	"github.com/pc-dae-voters/voters/go/internal/health"
 	"github.com/pc-dae-voters/voters/go/internal/lock"
+	"github.com/pc-dae-voters/voters/go/internal/tracing"
 	"github.com/pc-dae-voters/voters/go/internal/vacancies"
 	"github.com/prometheus/client_golang/prometheus"
+	"go.opentelemetry.io/otel/codes"
 )
 
 var version = "dev"
@@ -40,6 +42,12 @@ func main() {
 func run(listen string, interval time.Duration, log *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+
+	shutdownTracing, err := tracing.Start(ctx, "election-manager", version, log)
+	if err != nil {
+		return err
+	}
+	defer shutdownTracing(context.Background())
 
 	status := health.New("election_manager", time.Minute)
 	server := &http.Server{Addr: listen, Handler: status.Handler(), ReadHeaderTimeout: 5 * time.Second}
@@ -124,9 +132,18 @@ func newMetrics(s *health.Server) *metrics {
 	}
 }
 
-func tick(ctx context.Context, pool *pgxpool.Pool, e *elections.Manager, v *vacancies.Manager, m *metrics) error {
+// tick is the leader's tick, a trace of its own, with the database queries as its spans.
+func tick(ctx context.Context, pool *pgxpool.Pool, e *elections.Manager, v *vacancies.Manager, m *metrics) (err error) {
 	start := time.Now()
-	defer func() { m.tickSeconds.Observe(time.Since(start).Seconds()) }()
+	ctx, span := tracing.Tracer().Start(ctx, "election-manager tick")
+	defer func() {
+		m.tickSeconds.Observe(time.Since(start).Seconds())
+		if err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
+		}
+		span.End()
+	}()
 	deaths, byElections, err := v.Tick(ctx)
 	if err != nil {
 		return err
