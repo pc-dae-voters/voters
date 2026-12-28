@@ -484,7 +484,7 @@ The apps send OpenTelemetry traces, and voters-api and sim-api can also load the
 
 The apps propagate W3C trace context, so a sim-api request continues into sim-manager, and a simulated voter's ballot continues into voters-api and its queries. The spans go with OTLP over HTTP to the cluster's otel gateway, `http://gateway-collector.otel.svc:4318`, which sends them to Tempo and, optionally, to New Relic, see [pc-dae/observability#57](https://github.com/pc-dae/observability/issues/57). The gateway needs its traces pipeline turned on first. Grafana's Tempo data source links a span to its pod's logs in Loki. The spans have the SQL statements, with placeholders, never their values, and never a citizen's id.
 
-The app's config in the cluster repository's `apps.yaml` turns them on, see `deploy/tracing`:
+The app's config in the cluster repository's `apps.yaml` turns them on, see `deploy/tracing`. The apps read these from the `app-vars-<app>` ConfigMap, e.g. `app-vars-voters`, which the cluster repository's apps ResourceSet makes from the app's config:
 
 | Config | What it does | Default |
 |---|---|---|
@@ -531,8 +531,8 @@ This covers the [Tracing](#tracing) section and the tracing code it describes, a
 | AI Model | Claude Opus 5.5 (claude-opus-5-5) |
 | AI Platform | Claude Code, GitHub Actions agent (Anthropic) |
 | Human Accountable | Paul Carlton |
-| Date of Generation | 27 December 2026 |
-| Document Status | Draft v0.1 |
+| Date of Generation | 27 December 2026, updated 28 December 2026 |
+| Document Status | Draft v0.2 |
 | Review Status | Unreviewed AI output |
 | Intended Audience and Distribution Scope | Developers and operators of the voters project, internal |
 | Personal Data | No. The dataset is synthetic, and the spans have no citizen's ids or query values |
@@ -543,6 +543,7 @@ This covers the [Tracing](#tracing) section and the tracing code it describes, a
 | IDR-001 | Add Tracing to voter processes, issue #45 | GitHub issue | Paul Carlton | 27 December 2026 | Internal | The request |
 | IDR-002 | I want to deploy tempo for tracing, pc-dae/observability#57, and its pull request #58 | GitHub issue and pull request | Paul Carlton, Claude agent | 27 December 2026 | Internal | The gateway's OTLP endpoint and traces pipelines |
 | IDR-003 | The voters repository's code, manifests and CI | Code File | voters repository | 27 December 2026 | Internal | What was changed |
-| IDR-004 | pc-dae-gitops/aws-eks-voters `apps.yaml` | Configuration | aws-eks-voters repository | 27 December 2026 | Internal | The `newrelic-key` secret's name and key, the app's config ConfigMap |
+| IDR-004 | pc-dae-gitops/aws-eks-voters `apps.yaml` | Configuration | aws-eks-voters repository | 27 December 2026 | Internal | The `newrelic-key` secret's name and key |
+| IDR-007 | The kind cluster's `apps` ResourceSet, which makes the `app-vars-<app>` ConfigMap, and the voters pods' environment after tracing was turned on | Cluster state | k8s-paul-carlton-pauls-macbook-air | 28 December 2026 | Internal | The app's config ConfigMap's name |
 | IDR-005 | New Relic Java agent 9.6.0's `newrelic.yml` template | Software | New Relic, Maven Central | 2 December 2026 | Public | The agent's settings |
 | IDR-006 | OpenTelemetry, Micrometer Tracing and Spring Boot 3.4 documentation | AI Training Data / General Knowledge | Claude Opus 5.5 | 27 December 2026 | Public | How the libraries are configured |

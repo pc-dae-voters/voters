@@ -58,7 +58,7 @@ DATA_DIR=/tmp/subset NUM_PEOPLE=1000 ./bin/load-data.sh
 
 ## Settings
 
-The app's `config` in `apps.yaml` sets these, quote numbers and `true`, e.g. `votersAddressFiles: "10"`, as the loader's are read from the app's ConfigMap:
+The app's `config` in `apps.yaml` sets these, quote numbers and `true`, e.g. `votersAddressFiles: "10"`, as the loader's are read from the app's ConfigMap, `app-vars-<app>`, which the cluster repository's apps ResourceSet makes:
 
 | Setting | Description | Default |
 | --- | --- | --- |

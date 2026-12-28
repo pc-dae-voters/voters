@@ -11,7 +11,7 @@
 # Relic agent's settings, with the licence key from the optional newrelic-key secret.
 # Run by CI, see .github/workflows/ci.yaml
 # Usage: bin/check-deploy.sh [<folder>...], default deploy/kind deploy/eks. Needs kubectl, flux, kubeconform and yq
-# Version: 1.3
+# Version: 1.4
 
 set -euo pipefail
 
@@ -46,6 +46,17 @@ for folder in "$@"; do
         echo "These StatefulSets need podManagementPolicy: Parallel, see deploy/kind/README.md: ${ordered//$'\n'/ }" >&2
         exit 1
     fi
+    # The app's config is in the app-vars-<app> ConfigMap the cluster repository's apps ResourceSet makes, an optional
+    # reference to any other name silently reads nothing, so every ConfigMap reference must be to it or to a ConfigMap
+    # the manifests make
+    known="$(printf 'app-vars-%s\n' "${appName}"; yq -N 'select(.kind == "ConfigMap") | .metadata.name' "${WORK}/substituted.yaml")"
+    refs="$(yq -N '.. | select(has("configMapKeyRef")) | .configMapKeyRef.name' "${WORK}/substituted.yaml" | sort -u)"
+    for ref in ${refs}; do
+        if ! grep -qx -- "${ref}" <<< "${known}"; then
+            echo "A configMapKeyRef names ${ref}, which is neither the app's config ConfigMap, app-vars-${appName}, nor one the manifests make" >&2
+            exit 1
+        fi
+    done
     for app in ${SCRAPED}; do
         workload="select((.kind == \"Deployment\" or .kind == \"StatefulSet\") and .metadata.name == \"${app}\")"
         scrape="$(yq -N "${workload} | .spec.template.metadata.annotations[\"prometheus.io/scrape\"]" "${WORK}/substituted.yaml")"
@@ -65,8 +76,8 @@ for folder in "$@"; do
         workload="select((.kind == \"Deployment\" or .kind == \"StatefulSet\") and .metadata.name == \"${app}\")"
         from_config="$(yq -N "${workload} | ${env} | select(.name == \"TRACING_ENABLED\") | .valueFrom.configMapKeyRef | .name + \"/\" + .key + \"/\" + (.optional | tostring)" \
             "${WORK}/substituted.yaml")"
-        if [[ "${from_config}" != "${appName}-config/votersTracing/true" ]]; then
-            echo "${app}'s TRACING_ENABLED must come from the optional key votersTracing of ${appName}-config, see deploy/tracing, not ${from_config:-nothing}" >&2
+        if [[ "${from_config}" != "app-vars-${appName}/votersTracing/true" ]]; then
+            echo "${app}'s TRACING_ENABLED must come from the optional key votersTracing of app-vars-${appName}, see deploy/tracing, not ${from_config:-nothing}" >&2
             exit 1
         fi
         endpoint="$(yq -N "${workload} | ${env} | select(.name == \"OTEL_EXPORTER_OTLP_ENDPOINT\") | .value" "${WORK}/substituted.yaml")"
