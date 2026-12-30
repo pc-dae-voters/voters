@@ -107,7 +107,7 @@ func (m *Manager) open(ctx context.Context, tx pgx.Tx, id int) error {
 		return err
 	}
 	if uncontested > 0 {
-		m.Log.Warn("contests without candidates", "election", name, "count", uncontested)
+		m.Log.WarnContext(ctx, "contests without candidates", "election", name, "count", uncontested)
 	}
 	if _, err := db.Run(ctx, tx, "UPDATE elections SET status = 'OPEN', opened_at = sim_now() WHERE id = $1", id); err != nil {
 		return err
@@ -116,7 +116,7 @@ func (m *Manager) open(ctx context.Context, tx pgx.Tx, id int) error {
 	if err := tx.QueryRow(ctx, "SELECT COALESCE(sum(electorate), 0) FROM contests WHERE election_id = $1", id).Scan(&electorate); err != nil {
 		return err
 	}
-	m.Log.Info("polls open", "election", name, "id", id, "electorate", electorate)
+	m.Log.InfoContext(ctx, "polls open", "election", name, "id", id, "electorate", electorate)
 	return nil
 }
 
@@ -128,7 +128,7 @@ func (m *Manager) close(ctx context.Context, tx pgx.Tx, id int) error {
 	if _, err := db.Run(ctx, tx, "UPDATE elections SET status = 'CLOSED', closed_at = sim_now() WHERE id = $1", id); err != nil {
 		return err
 	}
-	m.Log.Info("polls closed", "election", name, "id", id)
+	m.Log.InfoContext(ctx, "polls closed", "election", name, "id", id)
 	return nil
 }
 
@@ -210,11 +210,11 @@ func (m *Manager) declare(ctx context.Context, tx pgx.Tx, id int) error {
 	for _, contest := range order {
 		winner, tie, ok := Winner(contest, contests[contest])
 		if !ok {
-			m.Log.Warn("contest has no candidates or no valid votes, no one is elected", "election", name, "contest", contest)
+			m.Log.WarnContext(ctx, "contest has no candidates or no valid votes, no one is elected", "election", name, "contest", contest)
 			continue
 		}
 		if tie {
-			m.Log.Info("tie decided by lot", "election", name, "contest", contest, "winner", winner.ID, "votes", winner.Votes)
+			m.Log.InfoContext(ctx, "tie decided by lot", "election", name, "contest", contest, "winner", winner.ID, "votes", winner.Votes)
 		}
 		if _, err := db.Run(ctx, tx, "UPDATE contests SET winner_candidate_id = $2 WHERE id = $1", contest, winner.ID); err != nil {
 			return err
@@ -231,6 +231,6 @@ func (m *Manager) declare(ctx context.Context, tx pgx.Tx, id int) error {
 	if _, err := db.Run(ctx, tx, "UPDATE elections SET status = 'DECLARED', declared_at = sim_now() WHERE id = $1", id); err != nil {
 		return err
 	}
-	m.Log.Info("declared", "election", name, "id", id, "contests", declared)
+	m.Log.InfoContext(ctx, "declared", "election", name, "id", id, "contests", declared)
 	return nil
 }

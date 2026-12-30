@@ -183,7 +183,7 @@ func (w *Worker) run(ctx context.Context, t *Task) (_ Counts, err error) {
 		// The task's changes were rolled back, the manager retries it
 		if _, ferr := db.Run(context.WithoutCancel(ctx), w.Pool,
 			`UPDATE sim_tasks SET status = 'FAILED', finished_at = now(), error = $2 WHERE id = $1`, t.ID, err.Error()); ferr != nil {
-			w.Log.Error("record the failure", "task", t.ID, "error", ferr)
+			w.Log.ErrorContext(ctx, "record the failure", "task", t.ID, "error", ferr)
 		}
 		// Transient errors, e.g. the voters API restarting, are retried for as long as they last, so they're warnings
 		level := slog.LevelError
@@ -195,7 +195,7 @@ func (w *Worker) run(ctx context.Context, t *Task) (_ Counts, err error) {
 			"error", err)
 		return nil, &TaskError{Err: fmt.Errorf("task %d for %s: %w", t.ID, t.Date.Format(time.DateOnly), err)}
 	}
-	w.Log.Info("task done", "date", t.Date.Format(time.DateOnly), "attempt", t.Attempt, "seconds",
+	w.Log.InfoContext(ctx, "task done", "date", t.Date.Format(time.DateOnly), "attempt", t.Attempt, "seconds",
 		time.Since(started).Round(time.Millisecond).Seconds(), "counts", counts)
 	return counts, nil
 }

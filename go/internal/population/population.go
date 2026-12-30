@@ -106,7 +106,7 @@ func Run(ctx context.Context, tx pgx.Tx, r *rand.Rand, date time.Time, constitue
 		}
 		defer func() {
 			if d.skipped > 0 {
-				api.Log.Warn("the voters API refused population changes", "date", date.Format(time.DateOnly),
+				api.Log.WarnContext(ctx, "the voters API refused population changes", "date", date.Format(time.DateOnly),
 					"skipped", d.skipped, "error", d.skipErr.Error())
 			}
 		}()

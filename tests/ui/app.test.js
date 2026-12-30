@@ -26,7 +26,7 @@ const JANES = [
 function stubApi(requests) {
   return async (url, options = {}) => {
     const u = new URL(url, 'https://voters.test/');
-    requests.push({ path: u.pathname.replace(/^\/api\//, ''), params: Object.fromEntries(u.searchParams), method: options.method || 'GET', body: options.body });
+    requests.push({ path: u.pathname.replace(/^\/api\//, ''), params: Object.fromEntries(u.searchParams), method: options.method || 'GET', body: options.body, requestId: options.headers?.['X-Request-ID'] });
     const p = u.pathname.replace(/^\/api\//, '');
     let body;
     if (p === 'auth/me') body = ME;
@@ -39,6 +39,8 @@ function stubApi(requests) {
     else if (p === 'clock') body = { date: '2029-01-01' };
     else if (p === 'candidates' && options.method === 'POST') body = { id: 5, ...JSON.parse(options.body) };
     else if (p === 'candidates') body = page([]);
+    else if (p === 'citizens/99') return { status: 500, statusText: 'Internal Server Error', headers: new Map([['X-Request-ID', 'from-header']]), json: async () => ({ detail: 'The database is unavailable', requestId: 'req-500' }) };
+    else if (p === 'citizens/98') return { status: 503, statusText: 'Service Unavailable', headers: new Map([['X-Request-ID', 'from-header']]), json: async () => null };
     else return { status: 404, statusText: 'Not Found', json: async () => ({ detail: 'Not found' }) };
     return { status: 200, ok: true, json: async () => body };
   };
@@ -131,4 +133,28 @@ test('a filter given an id shows the record\'s name', async () => {
   const latest = t.requests.filter(r => r.path === 'contests').at(-1);
   assert.ok(t.requests.filter(r => r.path === 'contests').length > search.length);
   assert.equal(latest.params.constituency, 'bris', 'contests are found by their constituency\'s name');
+});
+
+test('a server error shows its request id, so a user can quote it', async () => {
+  const t = await load('#/citizens/99');
+  await wait(20);
+  assert.match(t.doc.body.textContent, /The database is unavailable \(request id req-500\)/);
+  const header = await load('#/citizens/98');
+  await wait(20);
+  assert.match(header.doc.body.textContent, /503 Service Unavailable \(request id from-header\)/);
+});
+
+test('a client error has no request id', async () => {
+  const t = await load('#/citizens/404');
+  await wait(20);
+  assert.match(t.doc.body.textContent, /Not found/);
+  assert.doesNotMatch(t.doc.body.textContent, /request id/);
+});
+
+test('each call sends a new request id', async () => {
+  const t = await load('#/candidates?contestId=651');
+  const ids = t.requests.map(r => r.requestId);
+  assert.ok(ids.length > 1);
+  for (const id of ids) assert.match(id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  assert.equal(new Set(ids).size, ids.length, 'the ids are all different');
 });

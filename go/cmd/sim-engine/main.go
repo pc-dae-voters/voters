@@ -27,10 +27,12 @@ import (
 	"github.com/pc-dae-voters/voters/go/internal/k8s"
 	"github.com/pc-dae-voters/voters/go/internal/lock"
 	"github.com/pc-dae-voters/voters/go/internal/manager"
+	"github.com/pc-dae-voters/voters/go/internal/requestid"
 	"github.com/pc-dae-voters/voters/go/internal/tracing"
 	"github.com/pc-dae-voters/voters/go/internal/votersapi"
 	"github.com/pc-dae-voters/voters/go/internal/worker"
 	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 )
 
 var version = "dev"
@@ -49,7 +51,7 @@ func main() {
 		"the voters API the workers vote and record the population's events through, e.g. http://voters-api:8080, default VOTERS_API_URL, none votes in the database")
 	flag.Parse()
 	manager.MinWorkers, manager.MaxWorkers = *minWorkers, *maxWorkers
-	log := slog.New(slog.NewJSONHandler(os.Stdout, nil)).With("mode", *mode)
+	log := slog.New(requestid.LogHandler(slog.NewJSONHandler(os.Stdout, nil))).With("mode", *mode)
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	shutdownTracing, err := tracing.Start(ctx, "sim-"+*mode, version, log)
@@ -73,8 +75,9 @@ func main() {
 }
 
 func serve(listen string, mux *http.ServeMux, log *slog.Logger) func() {
-	// The internal API's requests continue sim-api's traces, the probes and metrics aren't traced
-	server := &http.Server{Addr: listen, Handler: tracing.Handler(mux), ReadHeaderTimeout: 5 * time.Second}
+	// The internal API's requests continue sim-api's traces, the probes and metrics aren't traced, and have sim-api's
+	// correlation id
+	server := &http.Server{Addr: listen, Handler: tracing.Handler(requestid.Handler(mux)), ReadHeaderTimeout: 5 * time.Second}
 	go func() {
 		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Error("http server", "error", err)
@@ -141,7 +144,7 @@ func runManager(ctx context.Context, listen string, interval time.Duration, work
 		if held == nil {
 			status.Tick()
 		} else {
-			err := managerTick(ctx, m, status)
+			err := managerTick(requestid.Start(ctx), m, status)
 			tickSeconds.Observe(time.Since(start).Seconds())
 			stopped := stops.observe(err)
 			processingStopped.Set(health.Bool(stopped))
@@ -150,7 +153,7 @@ func runManager(ctx context.Context, listen string, interval time.Duration, work
 				// Processing stopped on failed tasks is a state, logged when it changes and shown in the status and
 				// the gauge, the manager itself is healthy
 			case err != nil:
-				log.Error("tick", "error", err)
+				log.ErrorContext(ctx, "tick", "error", err)
 				errorsTotal.Inc()
 			}
 			if err == nil || stopped {
@@ -175,11 +178,12 @@ func runManager(ctx context.Context, listen string, interval time.Duration, work
 const managerTickLimit = 20 * time.Minute
 
 // managerTick runs the manager's tick, the probes report healthy while it runs, up to managerTickLimit. A tick is a
-// trace of its own, with the database queries and the calls to the Kubernetes API as its spans.
+// trace of its own, with the database queries and the calls to the Kubernetes API as its spans, and has its own
+// correlation id, see requestid.Start.
 func managerTick(ctx context.Context, m *manager.Manager, status *health.Server) error {
 	done := status.Busy(managerTickLimit)
 	defer done()
-	ctx, span := tracing.Tracer().Start(ctx, "sim-manager tick")
+	ctx, span := tracing.Tracer().Start(ctx, "sim-manager tick", trace.WithAttributes(requestid.Attributes(ctx)...))
 	defer span.End()
 	err := m.Tick(ctx)
 	if err != nil {
@@ -232,7 +236,8 @@ func runWorker(ctx context.Context, listen string, interval time.Duration, shard
 	defer ticker.Stop()
 	for {
 		start := time.Now()
-		res, err := w.Tick(ctx)
+		// A tick, with its daily task or ballots and their calls to voters-api, has its own correlation id
+		res, err := w.Tick(requestid.Start(ctx))
 		if res.Task != nil || res.Votes > 0 {
 			taskSeconds.Observe(time.Since(start).Seconds())
 		}

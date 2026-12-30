@@ -15,6 +15,7 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from http import HTTPStatus
 
 # The API's resources, /api/<resource>, with the columns the table output shows by default
@@ -105,7 +106,11 @@ class Client:
         if params:
             url += "?" + urllib.parse.urlencode({k: v for k, v in params.items() if v is not None})
         data = json.dumps(body).encode() if body is not None else None
-        req = urllib.request.Request(url, data=data, method=method, headers={"Accept": "application/json"})
+        # Each call sends a new request id, which the API returns and logs, see the README's Request, correlation and
+        # trace IDs
+        request_id = str(uuid.uuid4())
+        req = urllib.request.Request(url, data=data, method=method,
+                                     headers={"Accept": "application/json", "X-Request-ID": request_id})
         if self.token:
             req.add_header("Authorization", f"Bearer {self.token}")
         if data is not None:
@@ -115,11 +120,17 @@ class Client:
                 content = res.read()
                 return json.loads(content) if content else None
         except urllib.error.HTTPError as e:
+            request_id = (e.headers.get("X-Request-ID") if e.headers else None) or request_id
             try:
                 problem = json.loads(e.read())
                 detail = problem.get("detail") or problem.get("error") or problem
+                if isinstance(problem, dict):
+                    request_id = problem.get("requestId") or request_id
             except ValueError:
                 detail = e.reason or HTTPStatus(e.code).phrase
+            if e.code >= 500 and request_id:
+                # Quote it to find the request's log lines and trace
+                detail = f"{detail} (request id {request_id})"
             if e.code == 401 and path != "auth/login":
                 detail = f"{detail}, sign in with: voters-cli --url {self.url} login"
             reason = e.reason or HTTPStatus(e.code).phrase

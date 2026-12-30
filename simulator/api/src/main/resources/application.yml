@@ -19,6 +19,12 @@ server:
   port: 8080
   forward-headers-strategy: framework
 
+logging:
+  # Each line has the trace and span ids, when the request or task is traced, then the correlation and request ids,
+  # see config/RequestIds.java: [traceId,spanId] [correlationId,requestId]
+  pattern:
+    correlation: "[%X{traceId:-},%X{spanId:-}] [%X{correlationId:-},%X{requestId:-}] "
+
 management:
   # The health checks and metrics are on their own port, which the Service and ingress don't expose, so the public
   # ingress doesn't serve /actuator/prometheus. The cluster's collector scrapes it from the pod, see deploy/sim

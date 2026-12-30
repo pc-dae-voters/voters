@@ -20,10 +20,12 @@ import (
 	"github.com/pc-dae-voters/voters/go/internal/elections"
 	"github.com/pc-dae-voters/voters/go/internal/health"
 	"github.com/pc-dae-voters/voters/go/internal/lock"
+	"github.com/pc-dae-voters/voters/go/internal/requestid"
 	"github.com/pc-dae-voters/voters/go/internal/tracing"
 	"github.com/pc-dae-voters/voters/go/internal/vacancies"
 	"github.com/prometheus/client_golang/prometheus"
 	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 )
 
 var version = "dev"
@@ -32,7 +34,7 @@ func main() {
 	listen := flag.String("listen", ":8080", "address for /healthz, /readyz and /metrics")
 	interval := flag.Duration("interval", 2*time.Second, "time between ticks")
 	flag.Parse()
-	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	log := slog.New(requestid.LogHandler(slog.NewJSONHandler(os.Stdout, nil)))
 	if err := run(*listen, *interval, log); err != nil {
 		log.Error("election manager stopped", "error", err)
 		os.Exit(1)
@@ -95,7 +97,7 @@ func run(listen string, interval time.Duration, log *slog.Logger) error {
 			// Waiting for the other replica, still healthy, the leader reports the elections
 			m.elections.Reset()
 			status.Tick()
-		} else if err := tick(ctx, pool, electionManager, vacancyManager, m); err != nil {
+		} else if err := tick(requestid.Start(ctx), pool, electionManager, vacancyManager, m); err != nil {
 			log.Error("tick", "error", err)
 			m.errors.Inc()
 		} else {
@@ -132,10 +134,11 @@ func newMetrics(s *health.Server) *metrics {
 	}
 }
 
-// tick is the leader's tick, a trace of its own, with the database queries as its spans.
+// tick is the leader's tick, a trace of its own, with the database queries as its spans, and its own correlation id,
+// see requestid.Start.
 func tick(ctx context.Context, pool *pgxpool.Pool, e *elections.Manager, v *vacancies.Manager, m *metrics) (err error) {
 	start := time.Now()
-	ctx, span := tracing.Tracer().Start(ctx, "election-manager tick")
+	ctx, span := tracing.Tracer().Start(ctx, "election-manager tick", trace.WithAttributes(requestid.Attributes(ctx)...))
 	defer func() {
 		m.tickSeconds.Observe(time.Since(start).Seconds())
 		if err != nil {

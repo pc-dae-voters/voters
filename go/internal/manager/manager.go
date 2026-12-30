@@ -347,7 +347,7 @@ func (m *Manager) assign(ctx context.Context, cfg simconfig.Config) error {
 		if err != nil {
 			return err
 		}
-		m.Log.Info("assigned ranges", "workers", len(plan), "epoch", epoch, "imbalance", math.Round(shard.Imbalance(plan)*1000)/1000)
+		m.Log.InfoContext(ctx, "assigned ranges", "workers", len(plan), "epoch", epoch, "imbalance", math.Round(shard.Imbalance(plan)*1000)/1000)
 	} else if len(current) > 0 {
 		// Keep the voter counts current for the status
 		for i, r := range plan {
@@ -419,7 +419,7 @@ func (m *Manager) scale(ctx context.Context, replicas int) error {
 	if err := m.Scaler.ScaleStatefulSet(ctx, m.WorkerSet, replicas); err != nil {
 		return err
 	}
-	m.Log.Info("scaled the workers", "statefulset", m.WorkerSet, "replicas", replicas)
+	m.Log.InfoContext(ctx, "scaled the workers", "statefulset", m.WorkerSet, "replicas", replicas)
 	m.scaled = replicas
 	return nil
 }
@@ -519,7 +519,7 @@ func (m *Manager) finishDay(ctx context.Context, day time.Time) error {
 		if _, err := db.Run(ctx, tx, "DELETE FROM sim_tasks WHERE sim_date < $1::date - 7", day); err != nil {
 			return err
 		}
-		m.Log.Info("processed", "date", day.Format(time.DateOnly), "counts", totals)
+		m.Log.InfoContext(ctx, "processed", "date", day.Format(time.DateOnly), "counts", totals)
 		return nil
 	})
 }
@@ -531,7 +531,7 @@ func (m *Manager) lockForecasts(ctx context.Context) error {
         FROM elections e
         WHERE e.id = s.election_id AND NOT s.locked AND (e.status <> 'SCHEDULED' OR e.election_date <= sim_today())`)
 	if n > 0 {
-		m.Log.Info("forecasts locked", "elections", n)
+		m.Log.InfoContext(ctx, "forecasts locked", "elections", n)
 	}
 	return err
 }
@@ -571,7 +571,7 @@ func (m *Manager) cap(ctx context.Context, cfg simconfig.Config) error {
 	if _, err := db.Run(ctx, m.Pool, "SELECT sim_set_clock(NULL, $1::numeric, NULL)", want); err != nil {
 		return err
 	}
-	m.Log.Info("clock rate", "effectiveRate", want, "cappedBy", cappedBy)
+	m.Log.InfoContext(ctx, "clock rate", "effectiveRate", want, "cappedBy", cappedBy)
 	return nil
 }
 

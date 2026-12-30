@@ -112,7 +112,7 @@ func (m *Manager) retryFailed(ctx context.Context, day time.Time) error {
 			return err
 		}
 		if n > 0 {
-			m.Log.Warn("retrying task", "date", day.Format(time.DateOnly), "task", t.id, "shard", t.shard,
+			m.Log.WarnContext(ctx, "retrying task", "date", day.Format(time.DateOnly), "task", t.id, "shard", t.shard,
 				"attempt", t.attempts+1, "transient", transient.Error(t.err), "afterStop", t.attempts >= MaxAttempts,
 				"lastError", t.err)
 		}
@@ -139,7 +139,7 @@ func (m *Manager) RetryFailed(ctx context.Context) (int64, error) {
 		return 0, err
 	}
 	if n > 0 {
-		m.Log.Info("retrying failed tasks, as asked", "tasks", n)
+		m.Log.InfoContext(ctx, "retrying failed tasks, as asked", "tasks", n)
 	}
 	m.wake()
 	return n, nil
