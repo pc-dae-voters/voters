@@ -26,7 +26,7 @@ const JANES = [
 function stubApi(requests) {
   return async (url, options = {}) => {
     const u = new URL(url, 'https://voters.test/');
-    requests.push({ path: u.pathname.replace(/^\/api\//, ''), params: Object.fromEntries(u.searchParams), method: options.method || 'GET', body: options.body });
+    requests.push({ path: u.pathname.replace(/^\/api\//, ''), params: Object.fromEntries(u.searchParams), method: options.method || 'GET', body: options.body, requestId: options.headers?.['X-Request-ID'] });
     const p = u.pathname.replace(/^\/api\//, '');
     let body;
     if (p === 'auth/me') body = ME;
@@ -149,4 +149,12 @@ test('a client error has no request id', async () => {
   await wait(20);
   assert.match(t.doc.body.textContent, /Not found/);
   assert.doesNotMatch(t.doc.body.textContent, /request id/);
+});
+
+test('each call sends a new request id', async () => {
+  const t = await load('#/candidates?contestId=651');
+  const ids = t.requests.map(r => r.requestId);
+  assert.ok(ids.length > 1);
+  for (const id of ids) assert.match(id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  assert.equal(new Set(ids).size, ids.length, 'the ids are all different');
 });

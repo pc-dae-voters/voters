@@ -13,12 +13,25 @@ export const token = {
 let onSignedOut = () => {};
 export const whenSignedOut = f => { onSignedOut = f; };
 
+// A new request id, sent as X-Request-ID with each call, see the README's Request, correlation and trace IDs. The
+// server returns it, or one it made if this wasn't sent, in the response's X-Request-ID
+export function newRequestId() {
+  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
+  const b = globalThis.crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const h = [...b].map(x => x.toString(16).padStart(2, '0')).join('');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+
 export async function request(path, { method = 'GET', body } = {}) {
   const t = token.get();
+  const requestId = newRequestId();
   const res = await fetch(path, {
     method,
     headers: {
       Accept: 'application/json',
+      'X-Request-ID': requestId,
       ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
       ...(t ? { Authorization: `Bearer ${t}` } : {}),
     },
@@ -34,7 +47,7 @@ export async function request(path, { method = 'GET', body } = {}) {
   if (!res.ok) {
     // A server failure's message has its request id, so a user can quote it and its log lines and trace can be found
     const message = data?.detail || data?.message || `${res.status} ${res.statusText}`;
-    const id = data?.requestId || res.headers.get('X-Request-ID');
+    const id = data?.requestId || res.headers.get('X-Request-ID') || requestId;
     const e = new Error(res.status >= 500 && id ? `${message} (request id ${id})` : message);
     e.status = res.status;
     e.requestId = id;

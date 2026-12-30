@@ -455,19 +455,32 @@ function qs(params) {
 
 class SignedOut extends Error {}
 
+// A new request id, sent as X-Request-ID with each call, see the README's Request, correlation and trace IDs. The
+// server returns it, or one it made if this wasn't sent, in the response's X-Request-ID
+function newRequestId() {
+  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
+  const b = globalThis.crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const h = [...b].map(x => x.toString(16).padStart(2, '0')).join('');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+
 // An error response's message, with its request id when the server failed, so a user can quote it and its log lines
 // and trace can be found
-function problemMessage(res, body) {
+function problemMessage(res, body, sent) {
   const message = body?.detail || body?.message || `${res.status} ${res.statusText}`;
-  const id = body?.requestId || res.headers?.get?.('X-Request-ID');
+  const id = body?.requestId || res.headers?.get?.('X-Request-ID') || sent;
   return res.status >= 500 && id ? `${message} (request id ${id})` : message;
 }
 
 async function api(path, options = {}) {
+  const requestId = newRequestId();
   const res = await fetch(`${API}/${path}`, {
     ...options,
     headers: {
       Accept: 'application/json',
+      'X-Request-ID': requestId,
       ...(options.body ? { 'Content-Type': 'application/json' } : {}),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
@@ -478,7 +491,7 @@ async function api(path, options = {}) {
     signedOut(body?.detail);
     throw new SignedOut(body?.detail || 'Sign in again');
   }
-  if (!res.ok) throw new Error(problemMessage(res, body));
+  if (!res.ok) throw new Error(problemMessage(res, body, requestId));
   return body;
 }
 

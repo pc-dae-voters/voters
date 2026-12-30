@@ -510,11 +510,11 @@ Every app's log lines and every request carry ids, so one request, or all the wo
 
 | ID | Header | What it names | Where it comes from |
 |---|---|---|---|
-| Request id | `X-Request-ID` | One HTTP request | The caller's, if it is 1 to 128 letters, digits, `.`, `_`, `:` or `-`, otherwise a new UUID. A client, sim-api or sim-worker, sends a new one with each call |
+| Request id | `X-Request-ID` | One HTTP request | The caller's, if it is 1 to 128 letters, digits, `.`, `_`, `:` or `-`, otherwise a new UUID. Every client sends a new one with each call: the voters and simulator web UIs, `voters-cli`, sim-api and sim-worker. A caller that sends none, e.g. `curl`, gets the server's |
 | Correlation id | `X-Correlation-ID` | A unit of work: a request from a user, or a tick or daily task of the Go programs, and every call made for it | The caller's, if valid, otherwise the request id. sim-api passes it on to voters-api and sim-manager, sim-worker to voters-api. Each tick of election-manager, sim-manager and sim-worker, and each run of a voters-api scheduled task, has a new one, so a daily task's ballots, each its own trace, share one |
 | Trace and span ids | `traceparent` | The trace, see [Tracing](#tracing) | W3C trace context, only when tracing is on |
 
-- **Responses**: voters-api, sim-api and sim-manager return the request and correlation ids in the response's headers, and voters-api's and sim-api's problem details have the request id, `requestId`. The web UIs and `voters-cli` show it with a server error, a 5xx, e.g. `The database is unavailable (request id 0f8fad5b-…)`, for a user to quote.
+- **Responses**: voters-api, sim-api and sim-manager return the request and correlation ids in the response's headers, and voters-api's and sim-api's problem details have the request id, `requestId`. The web UIs and `voters-cli` show it with a server error, a 5xx, e.g. `The database is unavailable (request id 0f8fad5b-…)`, for a user to quote. It's the id the client sent, so the same id is in the client's error and the server's logs.
 - **Logs**: the Spring apps' lines have `[traceId,spanId] [correlationId,requestId]`, `logging.pattern.correlation` in their `application.yml`, from the MDC, see `config/RequestIdFilter.java`. The Go programs' JSON lines have `traceId`, `spanId`, `requestId` and `correlationId`, see `go/internal/requestid`, when logged with the context, e.g. `log.InfoContext(ctx, …)`.
 - **Spans**: a request's span has the `request.id` and `correlation.id` attributes, and a Go program's tick its `correlation.id`, so Tempo can find a trace from a log line's ids, e.g. `{ span.correlation.id = "…" }`.
 - The ids are never a span's name or a metric's label, which must have few values.
