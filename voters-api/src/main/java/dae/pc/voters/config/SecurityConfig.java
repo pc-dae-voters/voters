@@ -69,6 +69,9 @@ public class SecurityConfig {
                                 HttpStatus status, String detail) throws IOException {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail);
         problem.setInstance(URI.create(request.getRequestURI()));
+        if (request.getAttribute(RequestIds.REQUEST_ID) instanceof String id) {
+            problem.setProperty(RequestIds.REQUEST_ID, id);
+        }
         response.setStatus(status.value());
         response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
         if (status == HttpStatus.UNAUTHORIZED) {

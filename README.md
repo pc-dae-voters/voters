@@ -504,6 +504,21 @@ New Relic APM, `newrelic/newrelic.yml`:
 
 Locally, run the apps with `TRACING_ENABLED=true` and `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318`, the address of any OTLP/HTTP collector, e.g. Jaeger's or an OpenTelemetry Collector's. `NEW_RELIC_AGENT_ENABLED=true` and `NEW_RELIC_LICENSE_KEY` turn on the agent when the jar is run through `newrelic/run-java.sh` with `NEW_RELIC_AGENT_JAR` set to `target/newrelic/newrelic-agent.jar`, which `mvn package` downloads.
 
+#### Request, correlation and trace IDs
+
+Every app's log lines and every request carry ids, so one request, or all the work one action caused, can be found across the apps' logs in Loki and its traces in Tempo. They're on whether tracing is on or not.
+
+| ID | Header | What it names | Where it comes from |
+|---|---|---|---|
+| Request id | `X-Request-ID` | One HTTP request | The caller's, if it is 1 to 128 letters, digits, `.`, `_`, `:` or `-`, otherwise a new UUID. A client, sim-api or sim-worker, sends a new one with each call |
+| Correlation id | `X-Correlation-ID` | A unit of work: a request from a user, or a tick or daily task of the Go programs, and every call made for it | The caller's, if valid, otherwise the request id. sim-api passes it on to voters-api and sim-manager, sim-worker to voters-api. Each tick of election-manager, sim-manager and sim-worker, and each run of a voters-api scheduled task, has a new one, so a daily task's ballots, each its own trace, share one |
+| Trace and span ids | `traceparent` | The trace, see [Tracing](#tracing) | W3C trace context, only when tracing is on |
+
+- **Responses**: voters-api, sim-api and sim-manager return the request and correlation ids in the response's headers, and voters-api's and sim-api's problem details have the request id, `requestId`. The web UIs and `voters-cli` show it with a server error, a 5xx, e.g. `The database is unavailable (request id 0f8fad5b-…)`, for a user to quote.
+- **Logs**: the Spring apps' lines have `[traceId,spanId] [correlationId,requestId]`, `logging.pattern.correlation` in their `application.yml`, from the MDC, see `config/RequestIdFilter.java`. The Go programs' JSON lines have `traceId`, `spanId`, `requestId` and `correlationId`, see `go/internal/requestid`, when logged with the context, e.g. `log.InfoContext(ctx, …)`.
+- **Spans**: a request's span has the `request.id` and `correlation.id` attributes, and a Go program's tick its `correlation.id`, so Tempo can find a trace from a log line's ids, e.g. `{ span.correlation.id = "…" }`.
+- The ids are never a span's name or a metric's label, which must have few values.
+
 ## Troubleshooting
 
 - **Infrastructure not created**: see [Viewing Terraform plans and output](#viewing-terraform-plans-and-output).
@@ -522,7 +537,7 @@ Locally, run the apps with `TRACING_ENABLED=true` and `OTEL_EXPORTER_OTLP_ENDPOI
 
 ## Document Provenance
 
-This covers the [Tracing](#tracing) section and the tracing code it describes, added for [#45](https://github.com/pc-dae-voters/voters/issues/45).
+This covers the [Tracing](#tracing) section and the tracing code it describes, added for [#45](https://github.com/pc-dae-voters/voters/issues/45), and its [Request, correlation and trace IDs](#request-correlation-and-trace-ids) section and the code it describes, added for [#48](https://github.com/pc-dae-voters/voters/issues/48).
 
 | Field | Value |
 |---|---|
@@ -531,16 +546,17 @@ This covers the [Tracing](#tracing) section and the tracing code it describes, a
 | AI Model | Claude Opus 5.5 (claude-opus-5-5) |
 | AI Platform | Claude Code, GitHub Actions agent (Anthropic) |
 | Human Accountable | Paul Carlton |
-| Date of Generation | 27 December 2026, updated 28 December 2026 |
-| Document Status | Draft v0.2 |
+| Date of Generation | 27 December 2026, updated 28 and 30 December 2026 |
+| Document Status | Draft v0.3 |
 | Review Status | Unreviewed AI output |
 | Intended Audience and Distribution Scope | Developers and operators of the voters project, internal |
-| Personal Data | No. The dataset is synthetic, and the spans have no citizen's ids or query values |
-| Known Limitations | Not yet run in a cluster: the otel gateway's traces pipeline, pc-dae/observability#58, isn't merged. The New Relic agent was only started with a made-up licence key, so nothing was sent to New Relic |
+| Personal Data | No. The dataset is synthetic, and the spans have no citizen's ids or query values. The request and correlation ids are random, or the caller's, and name no person |
+| Known Limitations | Not yet run in a cluster: the otel gateway's traces pipeline, pc-dae/observability#58, isn't merged. The New Relic agent was only started with a made-up licence key, so nothing was sent to New Relic. The request and correlation ids were tested by the apps' unit tests and voters-api's tracing test, not yet in a cluster |
 
 | Ref | Title | Type | Author/Source | Date | Classification | How Used |
 |---|---|---|---|---|---|---|
 | IDR-001 | Add Tracing to voter processes, issue #45 | GitHub issue | Paul Carlton | 27 December 2026 | Internal | The request |
+| IDR-008 | Request, Correlation and Trace IDs, issue #48 | GitHub issue | Paul Carlton | 30 December 2026 | Internal | The request for the ids |
 | IDR-002 | I want to deploy tempo for tracing, pc-dae/observability#57, and its pull request #58 | GitHub issue and pull request | Paul Carlton, Claude agent | 27 December 2026 | Internal | The gateway's OTLP endpoint and traces pipelines |
 | IDR-003 | The voters repository's code, manifests and CI | Code File | voters repository | 27 December 2026 | Internal | What was changed |
 | IDR-004 | pc-dae-gitops/aws-eks-voters `apps.yaml` | Configuration | aws-eks-voters repository | 27 December 2026 | Internal | The `newrelic-key` secret's name and key |

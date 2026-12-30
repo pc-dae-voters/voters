@@ -455,6 +455,14 @@ function qs(params) {
 
 class SignedOut extends Error {}
 
+// An error response's message, with its request id when the server failed, so a user can quote it and its log lines
+// and trace can be found
+function problemMessage(res, body) {
+  const message = body?.detail || body?.message || `${res.status} ${res.statusText}`;
+  const id = body?.requestId || res.headers?.get?.('X-Request-ID');
+  return res.status >= 500 && id ? `${message} (request id ${id})` : message;
+}
+
 async function api(path, options = {}) {
   const res = await fetch(`${API}/${path}`, {
     ...options,
@@ -470,7 +478,7 @@ async function api(path, options = {}) {
     signedOut(body?.detail);
     throw new SignedOut(body?.detail || 'Sign in again');
   }
-  if (!res.ok) throw new Error(body?.detail || body?.message || `${res.status} ${res.statusText}`);
+  if (!res.ok) throw new Error(problemMessage(res, body));
   return body;
 }
 

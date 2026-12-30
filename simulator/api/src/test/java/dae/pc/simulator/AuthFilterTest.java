@@ -49,6 +49,17 @@ class AuthFilterTest {
     }
 
     @Test
+    void aRefusalHasTheRequestId() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/simulator/clock");
+        request.setAttribute("requestId", "req-1");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        filter.doFilter(request, response, new MockFilterChain());
+        Map<?, ?> problem = new ObjectMapper().readValue(response.getContentAsByteArray(), Map.class);
+        assertThat(problem.get("status")).isEqualTo(401);
+        assertThat(problem.get("requestId")).isEqualTo("req-1");
+    }
+
+    @Test
     void readingNeedsRead() throws Exception {
         assertThat(call("GET", "/api/simulator/clock", "reader")).isEqualTo(new Result(200, true));
         assertThat(call("GET", "/api/simulator/clock", "citizen")).isEqualTo(new Result(403, false));

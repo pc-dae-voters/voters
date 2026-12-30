@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pc-dae-voters/voters/go/internal/requestid"
 	"github.com/pc-dae-voters/voters/go/internal/tracing"
 )
 
@@ -23,11 +24,12 @@ type Client struct {
 }
 
 // New is a client with the most connections to the API that will be open at once. Its calls pass on the trace
-// context, so voters-api's spans join the caller's trace.
+// context, so voters-api's spans join the caller's trace, and the correlation id, with a new request id, see
+// requestid.Transport.
 func New(baseURL string, conns int) *Client {
 	t := http.DefaultTransport.(*http.Transport).Clone()
 	t.MaxIdleConns, t.MaxIdleConnsPerHost = conns, conns
-	return &Client{BaseURL: strings.TrimRight(baseURL, "/"), HTTP: &http.Client{Timeout: 30 * time.Second, Transport: tracing.Transport(t)}}
+	return &Client{BaseURL: strings.TrimRight(baseURL, "/"), HTTP: &http.Client{Timeout: 30 * time.Second, Transport: tracing.Transport(requestid.Transport(t))}}
 }
 
 // StatusError is a response other than 2xx.

@@ -32,8 +32,12 @@ export async function request(path, { method = 'GET', body } = {}) {
     throw new SignedOut(data?.detail || 'Sign in again');
   }
   if (!res.ok) {
-    const e = new Error(data?.detail || data?.message || `${res.status} ${res.statusText}`);
+    // A server failure's message has its request id, so a user can quote it and its log lines and trace can be found
+    const message = data?.detail || data?.message || `${res.status} ${res.statusText}`;
+    const id = data?.requestId || res.headers.get('X-Request-ID');
+    const e = new Error(res.status >= 500 && id ? `${message} (request id ${id})` : message);
     e.status = res.status;
+    e.requestId = id;
     throw e;
   }
   return data;

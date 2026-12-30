@@ -146,9 +146,9 @@ func (v *Voter) voteAPI(ctx context.Context, contests []openContest, weights map
 		attrs = append(attrs, "error", firstErr.Error())
 	}
 	if counts[failed] > 0 {
-		v.Log.Warn("voted through the voters API", attrs...)
+		v.Log.WarnContext(ctx, "voted through the voters API", attrs...)
 	} else {
-		v.Log.Info("voted through the voters API", attrs...)
+		v.Log.InfoContext(ctx, "voted through the voters API", attrs...)
 	}
 	span.SetAttributes(attribute.Int("sim.ballots.cast", counts[cast]), attribute.Int("sim.ballots.skipped", counts[skipped]),
 		attribute.Int("sim.ballots.failed", counts[failed]))

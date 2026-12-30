@@ -45,6 +45,10 @@ server:
   forward-headers-strategy: framework
 
 logging:
+  # Each line has the trace and span ids, when the request or task is traced, then the correlation and request ids,
+  # see config/RequestIds.java: [traceId,spanId] [correlationId,requestId]
+  pattern:
+    correlation: "[%X{traceId:-},%X{spanId:-}] [%X{correlationId:-},%X{requestId:-}] "
   level:
     dae.pc.voters: INFO
     org.springframework.web: INFO

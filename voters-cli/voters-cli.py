@@ -115,11 +115,17 @@ class Client:
                 content = res.read()
                 return json.loads(content) if content else None
         except urllib.error.HTTPError as e:
+            request_id = e.headers.get("X-Request-ID") if e.headers else None
             try:
                 problem = json.loads(e.read())
                 detail = problem.get("detail") or problem.get("error") or problem
+                if isinstance(problem, dict):
+                    request_id = problem.get("requestId") or request_id
             except ValueError:
                 detail = e.reason or HTTPStatus(e.code).phrase
+            if e.code >= 500 and request_id:
+                # Quote it to find the request's log lines and trace
+                detail = f"{detail} (request id {request_id})"
             if e.code == 401 and path != "auth/login":
                 detail = f"{detail}, sign in with: voters-cli --url {self.url} login"
             reason = e.reason or HTTPStatus(e.code).phrase

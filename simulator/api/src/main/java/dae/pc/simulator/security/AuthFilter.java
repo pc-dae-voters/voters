@@ -11,6 +11,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import dae.pc.simulator.ApiException;
+import dae.pc.simulator.config.RequestIds;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -43,24 +44,24 @@ public class AuthFilter extends OncePerRequestFilter {
             throws ServletException, IOException {
         String header = request.getHeader("Authorization");
         if (header == null || !header.regionMatches(true, 0, "Bearer ", 0, 7) || header.length() <= 7) {
-            problem(response, HttpStatus.UNAUTHORIZED, "Sign in to use the simulator");
+            problem(request, response, HttpStatus.UNAUTHORIZED, "Sign in to use the simulator");
             return;
         }
         Optional<VotersUser> user;
         try {
             user = auth.user(header.substring(7).trim());
         } catch (ApiException e) {
-            problem(response, e.status(), e.getMessage());
+            problem(request, response, e.status(), e.getMessage());
             return;
         }
         if (user.isEmpty()) {
-            problem(response, HttpStatus.UNAUTHORIZED, "Your sign in has expired, sign in again");
+            problem(request, response, HttpStatus.UNAUTHORIZED, "Your sign in has expired, sign in again");
             return;
         }
         String method = request.getMethod();
         String operation = "GET".equals(method) || "HEAD".equals(method) ? "READ" : "UPDATE";
         if (!user.get().can(operation)) {
-            problem(response, HttpStatus.FORBIDDEN, "READ".equals(operation)
+            problem(request, response, HttpStatus.FORBIDDEN, "READ".equals(operation)
                     ? "You don't have access to the simulator" : "You can't change the simulator");
             return;
         }
@@ -68,13 +69,18 @@ public class AuthFilter extends OncePerRequestFilter {
         chain.doFilter(request, response);
     }
 
-    private void problem(HttpServletResponse response, HttpStatus status, String detail) throws IOException {
+    private void problem(HttpServletRequest request, HttpServletResponse response, HttpStatus status, String detail)
+            throws IOException {
         response.setStatus(status.value());
         response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
         if (status == HttpStatus.UNAUTHORIZED) {
             response.setHeader("WWW-Authenticate", "Bearer");
         }
-        mapper.writeValue(response.getOutputStream(),
+        java.util.Map<String, Object> problem = new java.util.LinkedHashMap<>(
                 java.util.Map.of("status", status.value(), "title", status.getReasonPhrase(), "detail", detail));
+        if (request.getAttribute(RequestIds.REQUEST_ID) instanceof String id) {
+            problem.put(RequestIds.REQUEST_ID, id);
+        }
+        mapper.writeValue(response.getOutputStream(), problem);
     }
 }

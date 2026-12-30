@@ -39,6 +39,8 @@ function stubApi(requests) {
     else if (p === 'clock') body = { date: '2029-01-01' };
     else if (p === 'candidates' && options.method === 'POST') body = { id: 5, ...JSON.parse(options.body) };
     else if (p === 'candidates') body = page([]);
+    else if (p === 'citizens/99') return { status: 500, statusText: 'Internal Server Error', headers: new Map([['X-Request-ID', 'from-header']]), json: async () => ({ detail: 'The database is unavailable', requestId: 'req-500' }) };
+    else if (p === 'citizens/98') return { status: 503, statusText: 'Service Unavailable', headers: new Map([['X-Request-ID', 'from-header']]), json: async () => null };
     else return { status: 404, statusText: 'Not Found', json: async () => ({ detail: 'Not found' }) };
     return { status: 200, ok: true, json: async () => body };
   };
@@ -131,4 +133,20 @@ test('a filter given an id shows the record\'s name', async () => {
   const latest = t.requests.filter(r => r.path === 'contests').at(-1);
   assert.ok(t.requests.filter(r => r.path === 'contests').length > search.length);
   assert.equal(latest.params.constituency, 'bris', 'contests are found by their constituency\'s name');
+});
+
+test('a server error shows its request id, so a user can quote it', async () => {
+  const t = await load('#/citizens/99');
+  await wait(20);
+  assert.match(t.doc.body.textContent, /The database is unavailable \(request id req-500\)/);
+  const header = await load('#/citizens/98');
+  await wait(20);
+  assert.match(header.doc.body.textContent, /503 Service Unavailable \(request id from-header\)/);
+});
+
+test('a client error has no request id', async () => {
+  const t = await load('#/citizens/404');
+  await wait(20);
+  assert.match(t.doc.body.textContent, /Not found/);
+  assert.doesNotMatch(t.doc.body.textContent, /request id/);
 });

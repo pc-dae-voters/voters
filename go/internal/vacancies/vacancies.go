@@ -50,7 +50,7 @@ func (m *Manager) Tick(ctx context.Context) (deaths, byElections int, err error)
 	}
 	deaths = int(n)
 	if deaths > 0 {
-		m.Log.Info("members died, their seats are vacant", "count", deaths)
+		m.Log.InfoContext(ctx, "members died, their seats are vacant", "count", deaths)
 	}
 	// A declared election that didn't fill the seat, e.g. no one stood, leaves it vacant: call another
 	n, err = db.Run(ctx, m.Pool, `
@@ -61,7 +61,7 @@ func (m *Manager) Tick(ctx context.Context) (deaths, byElections int, err error)
 		return deaths, 0, fmt.Errorf("unfilled vacancies: %w", err)
 	}
 	if n > 0 {
-		m.Log.Warn("elections declared without filling their seats, calling new ones", "count", n)
+		m.Log.WarnContext(ctx, "elections declared without filling their seats, calling new ones", "count", n)
 	}
 	rows, err := m.Pool.Query(ctx, `
         SELECT v.id, v.constituency_id, k.name, v.vacated_on, sim_today()
@@ -96,7 +96,7 @@ func (m *Manager) callByElection(ctx context.Context, tx pgx.Tx, v vacancy) erro
 		v.constituency).Scan(&pending)
 	if err == nil {
 		_, err = db.Run(ctx, tx, "UPDATE vacancies SET by_election_id = $2 WHERE id = $1", v.id, pending)
-		m.Log.Info("vacancy filled by a coming election", "constituency", v.name, "election", pending)
+		m.Log.InfoContext(ctx, "vacancy filled by a coming election", "constituency", v.name, "election", pending)
 		return err
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
@@ -125,6 +125,6 @@ func (m *Manager) callByElection(ctx context.Context, tx pgx.Tx, v vacancy) erro
 	if _, err := db.Run(ctx, tx, "UPDATE vacancies SET by_election_id = $2 WHERE id = $1", v.id, electionID); err != nil {
 		return err
 	}
-	m.Log.Info("by-election called", "constituency", v.name, "date", date.Format(time.DateOnly), "election", electionID)
+	m.Log.InfoContext(ctx, "by-election called", "constituency", v.name, "date", date.Format(time.DateOnly), "election", electionID)
 	return nil
 }

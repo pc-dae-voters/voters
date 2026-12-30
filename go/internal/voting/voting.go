@@ -215,7 +215,7 @@ func (v *Voter) forecast(ctx context.Context, electionID int, cfg simconfig.Conf
 	for _, r := range e.results {
 		winners[r.Winner]++
 	}
-	v.Log.Info("polling day forecast loaded", "election", electionID, "contests", len(in.Contests), "settings", s,
+	v.Log.InfoContext(ctx, "polling day forecast loaded", "election", electionID, "contests", len(in.Contests), "settings", s,
 		"projectedWinners", winners)
 	return e, nil
 }

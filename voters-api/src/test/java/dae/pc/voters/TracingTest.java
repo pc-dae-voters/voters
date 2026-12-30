@@ -44,6 +44,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 class TracingTest {
 
     private static final String TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736";
+    private static final String REQUEST_ID = "test-request-1";
+    private static final String CORRELATION_ID = "test-correlation-1";
 
     /** The OTLP requests' paths and bodies. */
     private static final List<String> exportPaths = new CopyOnWriteArrayList<>();
@@ -113,11 +115,19 @@ class TracingTest {
                 .exchange((request, response) -> response.getStatusCode().value());
         assertThat(probe).isEqualTo(200);
 
-        int status = RestClient.create().get().uri("http://localhost:" + port + "/api/citizens")
+        org.springframework.http.HttpHeaders headers = RestClient.create().get()
+                .uri("http://localhost:" + port + "/api/citizens")
                 .header("Authorization", "Bearer not-a-token")
                 .header("traceparent", "00-" + TRACE_ID + "-00f067aa0ba902b7-01")
-                .exchange((request, response) -> response.getStatusCode().value());
-        assertThat(status).isEqualTo(401);
+                .header("X-Request-ID", REQUEST_ID)
+                .header("X-Correlation-ID", CORRELATION_ID)
+                .exchange((request, response) -> {
+                    assertThat(response.getStatusCode().value()).isEqualTo(401);
+                    return response.getHeaders();
+                });
+        // A request refused by Spring Security still returns the caller's ids
+        assertThat(headers.getFirst("X-Request-ID")).isEqualTo(REQUEST_ID);
+        assertThat(headers.getFirst("X-Correlation-ID")).isEqualTo(CORRELATION_ID);
 
         // The spans are sent in batches, every few seconds
         byte[] traceId = HexFormat.of().parseHex(TRACE_ID);
@@ -129,6 +139,9 @@ class TracingTest {
         assertThat(exportPaths).isNotEmpty().allMatch("/v1/traces"::equals);
         assertThat(contains(sent, traceId)).as("the caller's trace was sent").isTrue();
         assertThat(contains(sent, "voters-api".getBytes(StandardCharsets.UTF_8))).as("the service name").isTrue();
+        assertThat(contains(sent, REQUEST_ID.getBytes(StandardCharsets.UTF_8))).as("the request id attribute").isTrue();
+        assertThat(contains(sent, CORRELATION_ID.getBytes(StandardCharsets.UTF_8))).as("the correlation id attribute")
+                .isTrue();
         assertThat(contains(sent, "/actuator".getBytes(StandardCharsets.UTF_8))).as("a probe was traced").isFalse();
     }
 }
