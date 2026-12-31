@@ -171,7 +171,7 @@ jobs:
           "${HOME}/.local/bin/flux" version --client
       - name: Build, substitute and validate the kind and EKS manifests
         run: bin/check-deploy.sh
-      - name: Test that the check fails when a workload Reloader should roll has no annotation for it
+      - name: Test that the check fails when a workload whose settings or New Relic key change would not roll
         run: tests/bin/check-deploy-test.sh
 
   infra:

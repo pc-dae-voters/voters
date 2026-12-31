@@ -9,13 +9,15 @@
 # ingress can't serve their health checks and metrics. Checks the apps' tracing settings, see deploy/tracing: each
 # has TRACING_ENABLED and the booleans and numbers from the app's config ConfigMap, and the Spring apps have the New
 # Relic agent's settings, with the licence key from the optional newrelic-key secret. Checks every Deployment and
-# StatefulSet that reads the app's config ConfigMap or the newrelic-key secret has Reloader's annotation for it, so
-# Reloader rolls its pods when it changes, as the apps only read them when they start. Checks every voters image's tag
+# StatefulSet that reads keys of the app's config ConfigMap has them in its pod template's voters.pc-dae/settings
+# annotation, so a change to one rolls its pods, and only a change to one it reads, and that every one that reads the
+# newrelic-key secret has Reloader's annotation for it, so Reloader rolls its pods when it changes, as the apps only
+# read them when they start, see deploy/tracing. Checks every voters image's tag
 # follows its own variable, IMAGE_TAGS, falling back to votersImageTag, so Flux image automation in the cluster
 # repository can raise each image's tag when that image is released, see deploy/kind/README.md.
 # Run by CI, see .github/workflows/ci.yaml
 # Usage: bin/check-deploy.sh [<folder>...], default deploy/kind deploy/eks. Needs kubectl, flux, kubeconform and yq
-# Version: 1.6
+# Version: 1.7
 
 set -euo pipefail
 
@@ -112,19 +114,47 @@ for folder in "$@"; do
             exit 1
         fi
     done
-    # Reloader rolls a workload's pods when a ConfigMap or Secret its annotations name changes, see deploy/tracing
-    for workload in $(yq -N 'select(.kind == "Deployment" or .kind == "StatefulSet") | .kind + "/" + .metadata.name' "${WORK}/substituted.yaml"); do
+    # A workload's pods roll when a key of the app's config ConfigMap they read changes, as Flux substitutes it into
+    # their pod template's voters.pc-dae/settings annotation, see deploy/tracing. Substitute each key the manifests
+    # read with a value of its own, and check each workload's annotation has <key>=<that value> for every key it reads
+    config_keys="$(yq -N ".. | select(has(\"configMapKeyRef\")) | select(.configMapKeyRef.name == \"app-vars-${appName}\") | .configMapKeyRef.key" \
+        "${WORK}/substituted.yaml" | sort -u)"
+    key_vars=()
+    for key in ${config_keys}; do key_vars+=("${key}=set-${key}"); done
+    env "${key_vars[@]}" flux envsubst --strict < "${WORK}/built.yaml" > "${WORK}/settings.yaml"
+    for workload in $(yq -N 'select(.kind == "Deployment" or .kind == "StatefulSet") | .kind + "/" + .metadata.name' "${WORK}/settings.yaml"); do
         select="select(.kind + \"/\" + .metadata.name == \"${workload}\")"
-        for reloaded in "configmap app-vars-${appName} configMapKeyRef configMapRef" "secret newrelic-key secretKeyRef secretRef"; do
-            read -r type name key_ref env_ref <<< "${reloaded}"
-            reads="$(yq -N "${select} | .spec.template.spec | .. | select(has(\"${key_ref}\") or has(\"${env_ref}\")) | (.${key_ref}.name // .${env_ref}.name)" \
-                "${WORK}/substituted.yaml")"
-            annotation="$(yq -N "${select} | .metadata.annotations[\"${type}.reloader.stakater.com/reload\"] // \"\"" "${WORK}/substituted.yaml")"
-            if grep -qx -- "${name}" <<< "${reads}" && ! tr ',' '\n' <<< "${annotation}" | tr -d ' ' | grep -qx -- "${name}"; then
-                echo "${workload} reads the ${type} ${name}, so it needs the annotation ${type}.reloader.stakater.com/reload: ${name}, see deploy/tracing, so Reloader rolls its pods when it changes, not ${annotation:-none}" >&2
+        whole="$(yq -N "${select} | .spec.template.spec | .. | select(has(\"configMapRef\")) | .configMapRef.name" "${WORK}/settings.yaml")"
+        if grep -qx -- "app-vars-${appName}" <<< "${whole}"; then
+            echo "${workload} reads all of app-vars-${appName} with envFrom, read the keys it needs with configMapKeyRef, so its voters.pc-dae/settings annotation can name them, see deploy/tracing" >&2
+            exit 1
+        fi
+        reads="$(yq -N "${select} | .spec.template.spec | .. | select(has(\"configMapKeyRef\")) | select(.configMapKeyRef.name == \"app-vars-${appName}\") | .configMapKeyRef.key" \
+            "${WORK}/settings.yaml" | sort -u)"
+        annotation="$(yq -N "${select} | .spec.template.metadata.annotations[\"voters.pc-dae/settings\"] // \"\"" "${WORK}/settings.yaml")"
+        for key in ${reads}; do
+            if ! tr ',' '\n' <<< "${annotation}" | grep -qx -- "${key}=set-${key}"; then
+                echo "${workload} reads ${key} from app-vars-${appName}, so its pod template's voters.pc-dae/settings annotation needs ${key}=\${${key}:=}, see deploy/tracing, so its pods roll when it changes, not ${annotation:-none}" >&2
                 exit 1
             fi
         done
+    done
+    # Reloader rolls a workload's pods when the newrelic-key secret its annotation names changes, see deploy/tracing
+    for workload in $(yq -N 'select(.kind == "Deployment" or .kind == "StatefulSet") | .kind + "/" + .metadata.name' "${WORK}/substituted.yaml"); do
+        select="select(.kind + \"/\" + .metadata.name == \"${workload}\")"
+        name=newrelic-key
+        reads="$(yq -N "${select} | .spec.template.spec | .. | select(has(\"secretKeyRef\") or has(\"secretRef\")) | (.secretKeyRef.name // .secretRef.name)" \
+            "${WORK}/substituted.yaml")"
+        annotation="$(yq -N "${select} | .metadata.annotations[\"secret.reloader.stakater.com/reload\"] // \"\"" "${WORK}/substituted.yaml")"
+        if grep -qx -- "${name}" <<< "${reads}" && ! tr ',' '\n' <<< "${annotation}" | tr -d ' ' | grep -qx -- "${name}"; then
+            echo "${workload} reads the secret ${name}, so it needs the annotation secret.reloader.stakater.com/reload: ${name}, see deploy/tracing, so Reloader rolls its pods when it changes, not ${annotation:-none}" >&2
+            exit 1
+        fi
+        # Reloader would roll every app on any change to the app's config ConfigMap, e.g. one image's tag
+        if yq -N -e "${select} | .metadata.annotations | has(\"configmap.reloader.stakater.com/reload\")" "${WORK}/substituted.yaml" > /dev/null 2>&1; then
+            echo "${workload} has Reloader's configmap.reloader.stakater.com/reload annotation, which rolls its pods on any change to the ConfigMap, e.g. another image's tag, use the voters.pc-dae/settings annotation, see deploy/tracing" >&2
+            exit 1
+        fi
     done
     # Each voters image follows its own tag variable, and without it votersImageTag
     tag_vars=()

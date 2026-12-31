@@ -494,7 +494,7 @@ The app's config in the cluster repository's `apps.yaml` turns them on, see `dep
 | `votersTickTraceRatio` | The share of the Go programs' ticks, daily tasks and ballots traced. There are thousands an hour | `0.1` |
 | `votersNewRelic` | `"true"` loads the New Relic Java agent in voters-api and sim-api, with the `newrelic-key` secret's `licenseKey` in the app's namespace | off |
 
-The apps read these when their pods start. [Reloader](https://github.com/stakater/Reloader), which the clusters run, rolls their pods when `app-vars-<app>` changes, and voters-api's and sim-api's when the `newrelic-key` secret does, by `deploy/tracing`'s `configmap.reloader.stakater.com/reload` and `secret.reloader.stakater.com/reload` annotations. `bin/check-deploy.sh` checks every Deployment and StatefulSet that reads either has the annotation.
+The apps read these when their pods start. Each app's pod template has the annotation `voters.pc-dae/settings`, e.g. `votersTracing=true,votersTickTraceRatio=` for the Go programs, whose value Flux substitutes from the settings that app reads, so a change to one of them rolls the pods of the apps that read it, see `deploy/tracing`. A change to another key of `app-vars-<app>`, e.g. Flux image automation raising one image's tag, rolls only the app whose pod template it changes, not all five, [#58](https://github.com/pc-dae-voters/voters/issues/58). [Reloader](https://github.com/stakater/Reloader), which the clusters run, rolls voters-api's and sim-api's pods when the `newrelic-key` secret changes, by `deploy/tracing`'s `secret.reloader.stakater.com/reload` annotation. `bin/check-deploy.sh` checks every Deployment and StatefulSet that reads a key of `app-vars-<app>` has it in its `voters.pc-dae/settings` annotation, that none has Reloader's annotation for `app-vars-<app>`, and that every one that reads the `newrelic-key` secret has Reloader's annotation for it.
 
 New Relic APM, `newrelic/newrelic.yml`:
 
@@ -539,7 +539,7 @@ Every app's log lines and every request carry ids, so one request, or all the wo
 
 ## Document Provenance
 
-This covers the [Tracing](#tracing) section and the tracing code it describes, added for [#45](https://github.com/pc-dae-voters/voters/issues/45), and its [Request, correlation and trace IDs](#request-correlation-and-trace-ids) section and the code it describes, added for [#48](https://github.com/pc-dae-voters/voters/issues/48), the Reloader annotations, added for [#53](https://github.com/pc-dae-voters/voters/issues/53), and the Spring apps' heap share and sim-api's memory, and the images' version check, added for [#55](https://github.com/pc-dae-voters/voters/issues/55).
+This covers the [Tracing](#tracing) section and the tracing code it describes, added for [#45](https://github.com/pc-dae-voters/voters/issues/45), and its [Request, correlation and trace IDs](#request-correlation-and-trace-ids) section and the code it describes, added for [#48](https://github.com/pc-dae-voters/voters/issues/48), the Reloader annotations, added for [#53](https://github.com/pc-dae-voters/voters/issues/53), the settings annotation that replaced Reloader's for the app's config, added for [#58](https://github.com/pc-dae-voters/voters/issues/58), and the Spring apps' heap share and sim-api's memory, and the images' version check, added for [#55](https://github.com/pc-dae-voters/voters/issues/55).
 
 | Field | Value |
 |---|---|
@@ -549,17 +549,19 @@ This covers the [Tracing](#tracing) section and the tracing code it describes, a
 | AI Platform | Claude Code, GitHub Actions agent (Anthropic) |
 | Human Accountable | Paul Carlton |
 | Date of Generation | 27 December 2026, updated 28, 30 and 31 December 2026 |
-| Document Status | Draft v0.5 |
+| Document Status | Draft v0.6 |
 | Review Status | Unreviewed AI output |
 | Intended Audience and Distribution Scope | Developers and operators of the voters project, internal |
 | Personal Data | No. The dataset is synthetic, and the spans have no citizen's ids or query values. The request and correlation ids are random, or the caller's, and name no person |
-| Known Limitations | Not yet run in a cluster: the otel gateway's traces pipeline, pc-dae/observability#58, isn't merged. The New Relic agent was only started with a made-up licence key, so nothing was sent to New Relic. The request and correlation ids were tested by the apps' unit tests and voters-api's tracing test, not yet in a cluster. The Reloader annotations were checked with `bin/check-deploy.sh` and the cluster's Reloader settings, not yet by changing the ConfigMap on a cluster. The 60% heap share and sim-api's 768Mi limit were checked with `bin/check-deploy.sh` and `tests/bin/run-java-test.sh`, not yet by watching the pods' memory on a cluster for a day |
+| Known Limitations | Not yet run in a cluster: the otel gateway's traces pipeline, pc-dae/observability#58, isn't merged. The New Relic agent was only started with a made-up licence key, so nothing was sent to New Relic. The request and correlation ids were tested by the apps' unit tests and voters-api's tracing test, not yet in a cluster. The Reloader annotations were checked with `bin/check-deploy.sh` and the cluster's Reloader settings, not yet by changing the ConfigMap on a cluster. The `voters.pc-dae/settings` annotation, #58, was checked with `bin/check-deploy.sh`, its test and `flux envsubst` with sample values, not yet by an image automation commit on a cluster. The 60% heap share and sim-api's 768Mi limit were checked with `bin/check-deploy.sh` and `tests/bin/run-java-test.sh`, not yet by watching the pods' memory on a cluster for a day |
 
 | Ref | Title | Type | Author/Source | Date | Classification | How Used |
 |---|---|---|---|---|---|---|
 | IDR-001 | Add Tracing to voter processes, issue #45 | GitHub issue | Paul Carlton | 27 December 2026 | Internal | The request |
 | IDR-008 | Request, Correlation and Trace IDs, issue #48 | GitHub issue | Paul Carlton | 30 December 2026 | Internal | The request for the ids |
 | IDR-009 | Roll the voters apps' pods when their tracing or New Relic settings change, with Reloader, issue #53, raised from pc-dae-gitops/aws-eks-voters#405 | GitHub issue | Claude agent, aws-eks-voters | 31 December 2026 | Internal | The request for the Reloader annotations |
+| IDR-012 | Roll only the changed voters app on an image tag update, not all five through Reloader, issue #58, raised from pc-dae-gitops/aws-eks-voters#435 | GitHub issue | Claude agent, aws-eks-voters | 31 December 2026 | Internal | The request for the settings annotation, and the restarts it measured |
+| IDR-013 | The kind cluster's `app-voters` Kustomization's `substituteFrom`, the `app-vars-voters` ConfigMap's keys and the voters workloads' Reloader annotations and env | Cluster state | k8s-paul-carlton-pauls-macbook-air | 31 December 2026 | Internal | That Flux substitutes the app's config, and that Reloader rolled all five apps |
 | IDR-011 | sim-api runs at 70% of its 512Mi memory limit with the New Relic agent, issue #55, raised from pc-dae-gitops/aws-eks-voters#421 | GitHub issue | Claude agent, aws-eks-voters | 31 December 2026 | Internal | The request for the memory and heap changes, and the pods' memory it measured |
 | IDR-010 | The kind cluster's `reloader-reloader` Deployment and its ClusterRole | Cluster state | k8s-paul-carlton-pauls-macbook-air | 31 December 2026 | Internal | That Reloader watches every namespace, the voters one too |
 | IDR-002 | I want to deploy tempo for tracing, pc-dae/observability#57, and its pull request #58 | GitHub issue and pull request | Paul Carlton, Claude agent | 27 December 2026 | Internal | The gateway's OTLP endpoint and traces pipelines |
