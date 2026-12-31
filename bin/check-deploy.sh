@@ -16,10 +16,12 @@
 # follows its own variable, IMAGE_TAGS, falling back to votersImageTag, so Flux image automation in the cluster
 # repository can raise each image's tag when that image is released, see deploy/kind/README.md. Checks the Spring
 # apps, SPRING, request at least SPRING_CPU of CPU and their startup probes allow SPRING_STARTUP seconds, so they start
-# on a busy node, where CPU is shared by requests, rather than being killed and starting again, see #60.
+# on a busy node, where CPU is shared by requests, rather than being killed and starting again, see #60, and have at
+# least their SPRING_MEMORY limit, and a memory request no more than it, so their working set, heap, non-heap, the New
+# Relic agent and native memory, stays below the cluster's KubeContainerMemoryHigh alert, 70% of the limit, see #55, #62.
 # Run by CI, see .github/workflows/ci.yaml
 # Usage: bin/check-deploy.sh [<folder>...], default deploy/kind deploy/eks. Needs kubectl, flux, kubeconform and yq
-# Version: 1.8
+# Version: 1.9
 
 set -euo pipefail
 
@@ -44,6 +46,8 @@ MANAGEMENT_PORT=8081
 SPRING="voters-api sim-api"
 SPRING_CPU=100
 SPRING_STARTUP=300
+# Each Spring app's least memory limit, in Mi, from its measured working set with the New Relic agent, #55, #62
+SPRING_MEMORY="voters-api=1024 sim-api=768"
 # Each voters image's tag variable, which falls back to votersImageTag
 IMAGE_TAGS="voters-api=votersApiImageTag voters-db=votersDbImageTag voters-loader=votersLoaderImageTag
 voters-election-manager=votersElectionManagerImageTag voters-sim-engine=votersSimEngineImageTag
@@ -55,6 +59,25 @@ function millicores() {
         echo "${1%m}"
     elif [[ "$1" =~ ^[0-9]*\.?[0-9]+$ ]]; then
         awk -v cpu="$1" 'BEGIN { printf "%d\n", cpu * 1000 }'
+    fi
+}
+
+# A memory quantity, e.g. 768Mi, 1Gi, 1G or 536870912, in Mi, rounded down, or nothing when it isn't one
+function mebibytes() {
+    local value unit
+    if [[ "$1" =~ ^([0-9]+)(Ki|Mi|Gi|Ti|k|M|G|T)?$ ]]; then
+        value="${BASH_REMATCH[1]}" unit="${BASH_REMATCH[2]}"
+        case "${unit}" in
+            Ki) echo $((value / 1024)) ;;
+            Mi) echo "${value}" ;;
+            Gi) echo $((value * 1024)) ;;
+            Ti) echo $((value * 1024 * 1024)) ;;
+            k) echo $((value * 1000 / 1048576)) ;;
+            M) echo $((value * 1000000 / 1048576)) ;;
+            G) echo $((value * 1000000000 / 1048576)) ;;
+            T) echo $((value * 1000000000000 / 1048576)) ;;
+            *) echo $((value / 1048576)) ;;
+        esac
     fi
 }
 
@@ -117,6 +140,19 @@ for folder in "$@"; do
         fi
         if [[ "${startup}" -lt "${SPRING_STARTUP}" ]]; then
             echo "${app}'s startup probe allows ${startup} seconds, its periodSeconds, ${period}, × failureThreshold, ${threshold}, set both, it needs at least ${SPRING_STARTUP}s to start on a busy node, see #60" >&2
+            exit 1
+        fi
+        least="$(tr ' ' '\n' <<< "${SPRING_MEMORY}" | sed -n "s/^${app}=//p")"
+        limit="$(yq -N "${container} | .resources.limits.memory" "${WORK}/substituted.yaml")"
+        request="$(yq -N "${container} | .resources.requests.memory" "${WORK}/substituted.yaml")"
+        limit_mi="$(mebibytes "${limit}")"
+        request_mi="$(mebibytes "${request}")"
+        if [[ -z "${limit_mi}" || "${limit_mi}" -lt "${least}" ]]; then
+            echo "${app}'s memory limit is ${limit:-not set}, it needs at least ${least}Mi so its working set with the New Relic agent stays below the KubeContainerMemoryHigh alert, 70% of the limit, see #55, #62" >&2
+            exit 1
+        fi
+        if [[ -z "${request_mi}" || "${request_mi}" -gt "${limit_mi}" ]]; then
+            echo "${app}'s memory request, ${request:-not set}, must be set and no more than its limit, ${limit}" >&2
             exit 1
         fi
     done
