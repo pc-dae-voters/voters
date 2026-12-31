@@ -6,7 +6,8 @@
 # to either would not roll their pods, or when a workload has Reloader's annotation for the app's config ConfigMap,
 # which would roll every app on any change to it, e.g. one image's tag. And its image tag check: it fails when an image's
 # tag doesn't follow its own variable, or doesn't fall back to votersImageTag, so Flux image automation couldn't raise
-# each image's tag. Runs the check on a copy of deploy/ and debug/.
+# each image's tag. And its Spring apps' check: it fails when the kind cluster's voters-api or sim-api request the
+# CPU they did before #60, or their startup probes allow 180s, as they did, or a CPU quantity isn't millicores. Runs the check on a copy of deploy/ and debug/.
 # Run by CI, see .github/workflows/ci.yaml
 # Usage: tests/bin/check-deploy-test.sh. Needs kubectl, flux, kubeconform and yq
 # The image tags are written with single quotes, they are Flux's variables, not the shell's
@@ -87,6 +88,26 @@ for case in \
         fail "check-deploy.sh passes with ${file}'s tag ${to}"
     elif ! grep -qF -- "${expected}" "${WORK}/out"; then
         fail "check-deploy.sh fails with ${file}'s tag ${to}, but not for it: $(cat "${WORK}/out")"
+    fi
+done
+
+# The Spring apps' CPU request or startup probe, in a copy of the manifest, back to what was killed on a busy node, #60
+for case in \
+    'deploy/kind/kustomization.yaml|value: 200m|value: 50m|voters-api requests 50m CPU, a JVM needs at least 100m' \
+    'deploy/sim/sim-api.yaml|cpu: 100m|cpu: 0.05|sim-api requests 0.05 CPU, a JVM needs at least 100m' \
+    'deploy/api/voters-api.yaml|failureThreshold: 60|failureThreshold: 36|voters-api'"'"'s startup probe allows 180 seconds' \
+    'deploy/sim/sim-api.yaml|            periodSeconds: 5
+            failureThreshold: 60|            periodSeconds: 5|sim-api'"'"'s startup probe allows 0 seconds'; do
+    IFS='|' read -r -d '' file from to expected <<< "${case}" || true
+    expected="${expected%$'\n'}"
+    copy
+    content="$(< "${WORK}/root/${file}")"
+    [[ "${content}" == *"${from}"* ]] || fail "${file} has no ${from}"
+    printf '%s\n' "${content//"${from}"/"${to}"}" > "${WORK}/root/${file}"
+    if "${WORK}/root/bin/check-deploy.sh" > "${WORK}/out" 2>&1; then
+        fail "check-deploy.sh passes with ${file}'s ${from} changed to ${to}"
+    elif ! grep -qF -- "${expected}" "${WORK}/out"; then
+        fail "check-deploy.sh fails with ${file}'s ${from} changed to ${to}, but not for it: $(cat "${WORK}/out")"
     fi
 done
 

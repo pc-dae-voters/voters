@@ -14,10 +14,12 @@
 # newrelic-key secret has Reloader's annotation for it, so Reloader rolls its pods when it changes, as the apps only
 # read them when they start, see deploy/tracing. Checks every voters image's tag
 # follows its own variable, IMAGE_TAGS, falling back to votersImageTag, so Flux image automation in the cluster
-# repository can raise each image's tag when that image is released, see deploy/kind/README.md.
+# repository can raise each image's tag when that image is released, see deploy/kind/README.md. Checks the Spring
+# apps, SPRING, request at least SPRING_CPU of CPU and their startup probes allow SPRING_STARTUP seconds, so they start
+# on a busy node, where CPU is shared by requests, rather than being killed and starting again, see #60.
 # Run by CI, see .github/workflows/ci.yaml
 # Usage: bin/check-deploy.sh [<folder>...], default deploy/kind deploy/eks. Needs kubectl, flux, kubeconform and yq
-# Version: 1.7
+# Version: 1.8
 
 set -euo pipefail
 
@@ -38,10 +40,23 @@ SCRAPED="voters-api sim-api election-manager sim-manager sim-worker"
 TRACED="${SCRAPED}"
 NEW_RELIC="voters-api sim-api"
 MANAGEMENT_PORT=8081
+# The Spring apps, their least CPU request, in millicores, and the least time their startup probes allow, in seconds
+SPRING="voters-api sim-api"
+SPRING_CPU=100
+SPRING_STARTUP=300
 # Each voters image's tag variable, which falls back to votersImageTag
 IMAGE_TAGS="voters-api=votersApiImageTag voters-db=votersDbImageTag voters-loader=votersLoaderImageTag
 voters-election-manager=votersElectionManagerImageTag voters-sim-engine=votersSimEngineImageTag
 voters-sim-api=votersSimApiImageTag"
+
+# A CPU quantity, e.g. 250m, 0.5 or 2, in millicores, or nothing when it isn't one
+function millicores() {
+    if [[ "$1" =~ ^[0-9]+m$ ]]; then
+        echo "${1%m}"
+    elif [[ "$1" =~ ^[0-9]*\.?[0-9]+$ ]]; then
+        awk -v cpu="$1" 'BEGIN { printf "%d\n", cpu * 1000 }'
+    fi
+}
 
 # The tag each voters image in $1 has, as <image>=<tag> lines
 function voters_image_tags() {
@@ -83,6 +98,25 @@ for folder in "$@"; do
         fi
         if ! grep -qx -- "${port}" <<< "${ports}"; then
             echo "${app}'s prometheus.io/port annotation, ${port}, isn't one of its containers' ports: ${ports//$'\n'/ }" >&2
+            exit 1
+        fi
+    done
+    for app in ${SPRING}; do
+        container="select(.kind == \"Deployment\" and .metadata.name == \"${app}\") | .spec.template.spec.containers[0]"
+        cpu="$(yq -N "${container} | .resources.requests.cpu" "${WORK}/substituted.yaml")"
+        cpu_m="$(millicores "${cpu}")"
+        if [[ -z "${cpu_m}" || "${cpu_m}" -lt "${SPRING_CPU}" ]]; then
+            echo "${app} requests ${cpu:-no} CPU, a JVM needs at least ${SPRING_CPU}m to start within its startup probe on a busy node, which shares CPU by requests, see #60" >&2
+            exit 1
+        fi
+        period="$(yq -N "${container} | .startupProbe.periodSeconds" "${WORK}/substituted.yaml")"
+        threshold="$(yq -N "${container} | .startupProbe.failureThreshold" "${WORK}/substituted.yaml")"
+        startup=0
+        if [[ "${period}" =~ ^[0-9]+$ && "${threshold}" =~ ^[0-9]+$ ]]; then
+            startup=$((period * threshold))
+        fi
+        if [[ "${startup}" -lt "${SPRING_STARTUP}" ]]; then
+            echo "${app}'s startup probe allows ${startup} seconds, its periodSeconds, ${period}, × failureThreshold, ${threshold}, set both, it needs at least ${SPRING_STARTUP}s to start on a busy node, see #60" >&2
             exit 1
         fi
     done

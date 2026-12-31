@@ -91,12 +91,14 @@ spec:
             # The health checks and metrics, see management.server.port in application.yml
             - name: management
               containerPort: 8081
+          # 300s to start: a JVM, with the New Relic agent, gets little CPU on a busy node, and one killed before it
+          # starts begins again, using more of the CPU it was short of, see bin/check-deploy.sh
           startupProbe:
             httpGet:
               path: /actuator/health/liveness
               port: management
             periodSeconds: 5
-            failureThreshold: 36
+            failureThreshold: 60
           livenessProbe:
             httpGet:
               path: /actuator/health/liveness
