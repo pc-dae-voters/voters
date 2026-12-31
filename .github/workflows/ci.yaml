@@ -225,3 +225,12 @@ jobs:
             echo "::error file=.github/workflows/claude.yaml::merge-on-approval is ${merge}, it must be false while the orchestrator merges"
             exit 1
           fi
+      # The reusable reviewer cancels a review on a human's approval and reviews again on a /claude-review comment, only
+      # when its caller triggers on those events too, issue #63
+      - name: The Claude reviewer triggers on pull requests, approvals and /claude-review comments
+        run: |
+          events="$(yq -r '.on | keys | .[]' .github/workflows/claude-review.yaml | sort | tr '\n' ' ')"
+          if [[ "${events}" != "issue_comment pull_request pull_request_review " ]]; then
+            echo "::error file=.github/workflows/claude-review.yaml::it triggers on ${events}, it must trigger on issue_comment, pull_request and pull_request_review"
+            exit 1
+          fi
