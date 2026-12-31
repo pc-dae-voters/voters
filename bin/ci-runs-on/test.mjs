@@ -4,7 +4,7 @@
 // - RUNNER_PREFIX set, e.g. aws: aws-<the kind cluster's scale set>
 // - the workflow's runner input, when it has one: that scale set, whatever RUNNER_PREFIX is
 // - CLAUDE_AGENT_RUNNER, for the Claude agent's jobs: that scale set, whatever RUNNER_PREFIX is
-// - only cd.yaml's images job runs on the CD scale set, cd-pc-dae-voters-voters, which has the Docker Hub push token
+// - only cd.yaml's images and release jobs run on the CD scale set, cd-pc-dae-voters-voters, which has the Docker Hub push token
 // Usage: node test.mjs <repository root>
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -39,9 +39,9 @@ function runsOn(value, vars, inputs) {
   return new Evaluator(expr, context).evaluate().coerceString();
 }
 
-// The scale set with the Docker Hub push token, and the one job that may run on it
+// The scale set with the Docker Hub push token, and the jobs that may run on it
 const CD_RUNNER = "cd-pc-dae-voters-voters";
-const CD_JOB = "cd.yaml images";
+const CD_JOBS = ["cd.yaml images", "cd.yaml release"];
 
 let failures = 0;
 let jobs = 0;
@@ -65,8 +65,8 @@ for (const file of readdirSync(workflows).filter((f) => /\.ya?ml$/.test(f)).sort
       console.error(`FAIL: ${where}: runs-on is ${JSON.stringify(kind)} with RUNNER_PREFIX unset, not one of .github/actionlint.yaml's labels`);
       failures++;
     }
-    if ((kind === CD_RUNNER) !== (where === CD_JOB)) {
-      console.error(`FAIL: ${where}: runs-on is ${JSON.stringify(kind)}, only ${CD_JOB} may run on ${CD_RUNNER}, it has the push token`);
+    if ((kind === CD_RUNNER) !== CD_JOBS.includes(where)) {
+      console.error(`FAIL: ${where}: runs-on is ${JSON.stringify(kind)}, only ${CD_JOBS.join(" and ")} may run on ${CD_RUNNER}, it has the push token`);
       failures++;
     }
     expect(where, "RUNNER_PREFIX empty", runsOn(value, { RUNNER_PREFIX: "" }, {}), kind);

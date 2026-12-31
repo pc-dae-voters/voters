@@ -7,7 +7,7 @@
 # scratch directory. Needs node and npm.
 # Usage: bin/ci-runs-on-test.sh
 # Version: 1.0
-# Also checks that only cd.yaml's images job runs on the CD scale set, cd-pc-dae-voters-voters.
+# Also checks that only cd.yaml's images and release jobs run on the CD scale set, cd-pc-dae-voters-voters.
 
 set -euo pipefail
 

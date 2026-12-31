@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
 
-# Works out the image tag for the CD workflow, .github/workflows/cd.yaml, and prints tag=<tag>, for $GITHUB_OUTPUT.
+# Works out the image tag for the CD workflow, .github/workflows/cd.yaml, and prints tag=<tag>, release=true|false and
+# staged=<tag>, for $GITHUB_OUTPUT.
 # - push (to main): the version in voters-api/pom.xml, x.y.z, the release.
 # - workflow_dispatch with a tag: that tag.
 # - Otherwise, a pull request or a manual run without a tag: x.y.z-<branch>-<yymmdd-hhmmss>, the time in UTC, with the
 #   branch made Docker tag safe, characters other than A-Za-z0-9._- become -, and cut to 60 characters.
+# - release: true when the tag is a release, x.y.z, which Flux image automation picks up from voters-api. CD then
+#   pushes voters-api under staged, x.y.z-release-<yymmdd-hhmmss>, a pre-release Flux ignores, and its release job,
+#   bin/release-images.sh, gives every image the tag, voters-api's last.
 # Usage: bin/ci-image-tag.sh <event> <branch> [<tag>]
-# Version: 1.0
+# Version: 1.1
 
 set -euo pipefail
 
@@ -40,4 +44,13 @@ if [[ ! "${tag}" =~ ${TAG_REGEX} ]]; then
     exit 1
 fi
 
+release=false
+staged=""
+if [[ "${tag}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    release=true
+    staged="${tag}-release-$(date -u +%y%m%d-%H%M%S)"
+fi
+
 echo "tag=${tag}"
+echo "release=${release}"
+echo "staged=${staged}"

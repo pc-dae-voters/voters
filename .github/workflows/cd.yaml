@@ -2,11 +2,15 @@
 # - A push to main or a pull request: runs CI, ci.yaml, first, and builds the images only if it passes.
 #   - A pull request pushes <version>-<branch>-<yymmdd-hhmmss>, e.g. 1.2.3-claude-issue-10-261214-171500, each push to
 #     its branch a new tag, see bin/ci-image-tag.sh. <version> is voters-api's in voters-api/pom.xml.
-#   - A push to main, the merge, pushes the release, <version>.
+#   - A push to main, the merge, pushes the release, <version>. Flux image automation in pc-dae-gitops/aws-eks-voters
+#     deploys every image at a new x.y.z tag of voters-api, so the release job then gives every image the tag, copying
+#     an unchanged image's previous release, and voters-api's last: the images job pushes it under a pre-release tag,
+#     <version>-release-<yymmdd-hhmmss>, which the release job copies to <version> once the others have it, see
+#     bin/release-images.sh. The same applies to a manual run with an x.y.z tag.
 # - A manual run, workflow_dispatch: builds the image chosen, tagged with the tag given, or by default
 #   <version>-<branch>-<yymmdd-hhmmss>. It doesn't run CI.
 # voters-loader has no data, the kind cluster's voters-loader Job mounts it, see deploy/kind/README.md.
-# Only the images job runs on the cluster's CD runner scale set, cd-pc-dae-voters-voters, whose environment has
+# Only the images and release jobs run on the cluster's CD runner scale set, cd-pc-dae-voters-voters, whose environment has
 # DOCKERHUB_USERNAME and DOCKERHUB_TOKEN (a write token from Vault, see aws-eks-voters). The other jobs, including
 # CI's, which run the change's own code, run on pc-dae-voters-voters-runners, which has no push token. A RUNNER_PREFIX
 # Actions variable other than local puts <prefix>- before both, e.g. aws-cd-pc-dae-voters-voters, the EKS cluster's,
@@ -57,6 +61,8 @@ jobs:
     outputs:
       images: ${{ steps.images.outputs.images }}
       tag: ${{ steps.tag.outputs.tag }}
+      release: ${{ steps.tag.outputs.release }}
+      staged: ${{ steps.tag.outputs.staged }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -122,11 +128,38 @@ jobs:
             exit 1
           fi
           docker login --username "${DOCKERHUB_USERNAME}" --password-stdin <<< "${DOCKERHUB_TOKEN}"
-      - name: Build and push ${{ matrix.image }}:${{ needs.changes.outputs.tag }}
+      # A release's voters-api goes under the staged pre-release tag, the release job copies it to the release last
+      - name: Build and push ${{ matrix.image }}
         if: steps.affected.outputs.build == 'true'
         env:
           IMAGE: ${{ matrix.image }}
-          TAG: ${{ needs.changes.outputs.tag }}
+          TAG: ${{ matrix.image == 'voters-api' && needs.changes.outputs.release == 'true' && needs.changes.outputs.staged || needs.changes.outputs.tag }}
         run: >-
           bin/build-images.sh --registry "${REGISTRY}" --platform linux/amd64,linux/arm64
           --tag "${TAG}" --images "${IMAGE}"
+
+  # A release, x.y.z: every image gets the tag, an unchanged one its previous release's image, and voters-api's last,
+  # so Flux image automation, which watches voters-api, only sees the tag once every image has it
+  release:
+    needs: [ci, changes, images]
+    if: >-
+      !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.release == 'true' &&
+      (needs.ci.result == 'success' || github.event_name == 'workflow_dispatch') &&
+      (needs.images.result == 'success' || needs.images.result == 'skipped')
+    runs-on: ${{ format('{0}cd-pc-dae-voters-voters', vars.RUNNER_PREFIX != '' && vars.RUNNER_PREFIX != 'local' && format('{0}-', vars.RUNNER_PREFIX) || '') }}
+    steps:
+      - uses: actions/checkout@v4
+      # imagetools runs on the client, it needs no BuildKit
+      - name: Log in to Docker Hub with the runner's credentials
+        run: |
+          if [[ -z "${DOCKERHUB_USERNAME:-}" || -z "${DOCKERHUB_TOKEN:-}" ]]; then
+            echo "::error::DOCKERHUB_USERNAME and DOCKERHUB_TOKEN aren't set in the runner's environment"
+            exit 1
+          fi
+          docker login --username "${DOCKERHUB_USERNAME}" --password-stdin <<< "${DOCKERHUB_TOKEN}"
+      - name: Give every image ${{ needs.changes.outputs.tag }}, voters-api's last
+        env:
+          TAG: ${{ needs.changes.outputs.tag }}
+          BUILT: ${{ needs.changes.outputs.images }}
+          STAGED: ${{ needs.changes.outputs.staged }}
+        run: bin/release-images.sh --registry "${REGISTRY}" --tag "${TAG}" --built "${BUILT}" --staged "${STAGED}"
