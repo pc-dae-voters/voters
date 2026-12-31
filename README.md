@@ -494,6 +494,8 @@ The app's config in the cluster repository's `apps.yaml` turns them on, see `dep
 | `votersTickTraceRatio` | The share of the Go programs' ticks, daily tasks and ballots traced. There are thousands an hour | `0.1` |
 | `votersNewRelic` | `"true"` loads the New Relic Java agent in voters-api and sim-api, with the `newrelic-key` secret's `licenseKey` in the app's namespace | off |
 
+The apps read these when their pods start. [Reloader](https://github.com/stakater/Reloader), which the clusters run, rolls their pods when `app-vars-<app>` changes, and voters-api's and sim-api's when the `newrelic-key` secret does, by `deploy/tracing`'s `configmap.reloader.stakater.com/reload` and `secret.reloader.stakater.com/reload` annotations. `bin/check-deploy.sh` checks every Deployment and StatefulSet that reads either has the annotation.
+
 New Relic APM, `newrelic/newrelic.yml`:
 
 - The agent, the root pom's `newrelic.version`, is in the voters-api and voters-sim-api images. `newrelic/run-java.sh`, their entrypoint, loads it only when `NEW_RELIC_AGENT_ENABLED` is true.
@@ -537,7 +539,7 @@ Every app's log lines and every request carry ids, so one request, or all the wo
 
 ## Document Provenance
 
-This covers the [Tracing](#tracing) section and the tracing code it describes, added for [#45](https://github.com/pc-dae-voters/voters/issues/45), and its [Request, correlation and trace IDs](#request-correlation-and-trace-ids) section and the code it describes, added for [#48](https://github.com/pc-dae-voters/voters/issues/48).
+This covers the [Tracing](#tracing) section and the tracing code it describes, added for [#45](https://github.com/pc-dae-voters/voters/issues/45), and its [Request, correlation and trace IDs](#request-correlation-and-trace-ids) section and the code it describes, added for [#48](https://github.com/pc-dae-voters/voters/issues/48), and the Reloader annotations, added for [#53](https://github.com/pc-dae-voters/voters/issues/53).
 
 | Field | Value |
 |---|---|
@@ -546,17 +548,19 @@ This covers the [Tracing](#tracing) section and the tracing code it describes, a
 | AI Model | Claude Opus 5.5 (claude-opus-5-5) |
 | AI Platform | Claude Code, GitHub Actions agent (Anthropic) |
 | Human Accountable | Paul Carlton |
-| Date of Generation | 27 December 2026, updated 28 and 30 December 2026 |
-| Document Status | Draft v0.3 |
+| Date of Generation | 27 December 2026, updated 28, 30 and 31 December 2026 |
+| Document Status | Draft v0.4 |
 | Review Status | Unreviewed AI output |
 | Intended Audience and Distribution Scope | Developers and operators of the voters project, internal |
 | Personal Data | No. The dataset is synthetic, and the spans have no citizen's ids or query values. The request and correlation ids are random, or the caller's, and name no person |
-| Known Limitations | Not yet run in a cluster: the otel gateway's traces pipeline, pc-dae/observability#58, isn't merged. The New Relic agent was only started with a made-up licence key, so nothing was sent to New Relic. The request and correlation ids were tested by the apps' unit tests and voters-api's tracing test, not yet in a cluster |
+| Known Limitations | Not yet run in a cluster: the otel gateway's traces pipeline, pc-dae/observability#58, isn't merged. The New Relic agent was only started with a made-up licence key, so nothing was sent to New Relic. The request and correlation ids were tested by the apps' unit tests and voters-api's tracing test, not yet in a cluster. The Reloader annotations were checked with `bin/check-deploy.sh` and the cluster's Reloader settings, not yet by changing the ConfigMap on a cluster |
 
 | Ref | Title | Type | Author/Source | Date | Classification | How Used |
 |---|---|---|---|---|---|---|
 | IDR-001 | Add Tracing to voter processes, issue #45 | GitHub issue | Paul Carlton | 27 December 2026 | Internal | The request |
 | IDR-008 | Request, Correlation and Trace IDs, issue #48 | GitHub issue | Paul Carlton | 30 December 2026 | Internal | The request for the ids |
+| IDR-009 | Roll the voters apps' pods when their tracing or New Relic settings change, with Reloader, issue #53, raised from pc-dae-gitops/aws-eks-voters#405 | GitHub issue | Claude agent, aws-eks-voters | 31 December 2026 | Internal | The request for the Reloader annotations |
+| IDR-010 | The kind cluster's `reloader-reloader` Deployment and its ClusterRole | Cluster state | k8s-paul-carlton-pauls-macbook-air | 31 December 2026 | Internal | That Reloader watches every namespace, the voters one too |
 | IDR-002 | I want to deploy tempo for tracing, pc-dae/observability#57, and its pull request #58 | GitHub issue and pull request | Paul Carlton, Claude agent | 27 December 2026 | Internal | The gateway's OTLP endpoint and traces pipelines |
 | IDR-003 | The voters repository's code, manifests and CI | Code File | voters repository | 27 December 2026 | Internal | What was changed |
 | IDR-004 | pc-dae-gitops/aws-eks-voters `apps.yaml` | Configuration | aws-eks-voters repository | 27 December 2026 | Internal | The `newrelic-key` secret's name and key |
