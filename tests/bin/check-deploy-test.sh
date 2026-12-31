@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 
-# Tests bin/check-deploy.sh's Reloader check: it passes on the repository's manifests, and fails when deploy/tracing
-# no longer gives the workloads that read the app's config ConfigMap, or the newrelic-key secret, Reloader's
-# annotation for it, so a change to either would not roll their pods. And its image tag check: it fails when an image's
+# Tests bin/check-deploy.sh's settings and Reloader checks: it passes on the repository's manifests, and fails when
+# deploy/tracing no longer gives the workloads that read keys of the app's config ConfigMap a voters.pc-dae/settings
+# annotation with each of them, or those that read the newrelic-key secret Reloader's annotation for it, so a change
+# to either would not roll their pods, or when a workload has Reloader's annotation for the app's config ConfigMap,
+# which would roll every app on any change to it, e.g. one image's tag. And its image tag check: it fails when an image's
 # tag doesn't follow its own variable, or doesn't fall back to votersImageTag, so Flux image automation couldn't raise
 # each image's tag. Runs the check on a copy of deploy/ and debug/.
 # Run by CI, see .github/workflows/ci.yaml
@@ -40,15 +42,35 @@ if ! "${WORK}/root/bin/check-deploy.sh" > "${WORK}/out" 2>&1; then
     fail "check-deploy.sh fails on the repository's manifests: $(cat "${WORK}/out")"
 fi
 
-for case in "configmap.reloader.stakater.com/reload|configmap app-vars-voters" \
-    "secret.reloader.stakater.com/reload|secret newrelic-key"; do
-    annotation="${case%%|*}"
+# deploy/tracing's patch with $1 removed, and what check-deploy.sh must then say
+for case in 'votersNewRelic=${votersNewRelic:=}|from app-vars-voters, so its pod template'"'"'s voters.pc-dae/settings annotation needs' \
+    'votersTickTraceRatio=${votersTickTraceRatio:=}|from app-vars-voters, so its pod template'"'"'s voters.pc-dae/settings annotation needs' \
+    'secret.reloader.stakater.com/reload|reads the secret newrelic-key, so it needs the annotation secret.reloader.stakater.com/reload'; do
+    patch="${case%%|*}"
     expected="${case#*|}"
-    copy "${annotation}"
+    copy "${patch}"
     if "${WORK}/root/bin/check-deploy.sh" > "${WORK}/out" 2>&1; then
-        fail "check-deploy.sh passes without deploy/tracing's ${annotation} annotation"
-    elif ! grep -q "reads the ${expected}, so it needs the annotation ${annotation}" "${WORK}/out"; then
-        fail "check-deploy.sh fails without deploy/tracing's ${annotation} annotation, but not for it: $(cat "${WORK}/out")"
+        fail "check-deploy.sh passes without deploy/tracing's ${patch} patch"
+    elif ! grep -qF -- "${expected}" "${WORK}/out"; then
+        fail "check-deploy.sh fails without deploy/tracing's ${patch} patch, but not for it: $(cat "${WORK}/out")"
+    fi
+done
+
+# A key missing from a settings annotation, and Reloader's annotation for the app's config ConfigMap added back
+for case in 'votersTracing=${votersTracing:=},votersTickTraceRatio=${votersTickTraceRatio:=}|votersTracing=${votersTracing:=}|reads votersTickTraceRatio from app-vars-voters, so its pod template'"'"'s voters.pc-dae/settings annotation needs' \
+    'secret.reloader.stakater.com/reload: newrelic-key|secret.reloader.stakater.com/reload: newrelic-key
+          configmap.reloader.stakater.com/reload: app-vars-${appName}|has Reloader'"'"'s configmap.reloader.stakater.com/reload annotation'; do
+    IFS='|' read -r -d '' from to expected <<< "${case}" || true
+    expected="${expected%$'\n'}"
+    copy
+    file="${WORK}/root/deploy/tracing/kustomization.yaml"
+    content="$(< "${file}")"
+    [[ "${content}" == *"${from}"* ]] || fail "deploy/tracing has no ${from}"
+    printf '%s\n' "${content//"${from}"/"${to}"}" > "${file}"
+    if "${WORK}/root/bin/check-deploy.sh" > "${WORK}/out" 2>&1; then
+        fail "check-deploy.sh passes with deploy/tracing's ${from} changed to ${to}"
+    elif ! grep -qF -- "${expected}" "${WORK}/out"; then
+        fail "check-deploy.sh fails with deploy/tracing's ${from} changed to ${to}, but not for it: $(cat "${WORK}/out")"
     fi
 done
 
