@@ -2,10 +2,11 @@
 
 # Works out what a change affects, for the CI and CD workflows in .github/workflows. Prints name=value lines, for
 # $GITHUB_OUTPUT: java, go, ui, db, deploy, infra, workflows (true or false, which checks to run), version_changed
-# (true if voters-api's version in voters-api/pom.xml, every image's tag, differs from the base's) and images (a comma
-# separated list of the images to build, e.g. voters-api,voters-sim-api, empty if none).
+# (true if voters-api's version in voters-api/pom.xml, every image's tag, differs from the base's), image_files (true if
+# the change touches what goes into any image, so it needs a new version, see bin/ci-version-check.sh) and images (a
+# comma separated list of the images to build, e.g. voters-api,voters-sim-api, empty if none).
 # Usage: bin/ci-changes.sh <base commit> [<head commit>]
-# Version: 1.3
+# Version: 1.4
 
 set -euo pipefail
 
@@ -50,15 +51,20 @@ if [[ "${have_base}" == "true" ]]; then
 fi
 
 # What the images' Dockerfiles copy
-images=()
+changed_images=()
+if [[ "$(changed '^(pom\.xml|voters-api/|simulator/api/pom\.xml|newrelic/)')" == "true" ]]; then changed_images+=(voters-api); fi
+if [[ "$(changed '^(db/.*\.sql|db/Dockerfile|db/docker-init\.sh|bin/create-tables\.sh)')" == "true" ]]; then changed_images+=(voters-db); fi
+if [[ "$(changed '^(db/.*\.(py|sql|txt)|db/loader\.Dockerfile|bin/(load-data|kind-load-data|make-data-subset|upgrade-db|load-elections)\.sh)$')" == "true" ]]; then changed_images+=(voters-loader); fi
+if [[ "${go}" == "true" ]]; then changed_images+=(voters-election-manager voters-sim-engine); fi
+if [[ "$(changed '^(pom\.xml|simulator/|voters-api/pom\.xml|voters-api/src/main/resources/static/|newrelic/)')" == "true" ]]; then changed_images+=(voters-sim-api); fi
+
+image_files=false
+if [[ ${#changed_images[@]} -gt 0 ]]; then image_files=true; fi
+
 if [[ "${version_changed}" == "true" ]]; then
     images=(voters-api voters-db voters-loader voters-election-manager voters-sim-engine voters-sim-api)
 else
-    if [[ "$(changed '^(pom\.xml|voters-api/|simulator/api/pom\.xml|newrelic/)')" == "true" ]]; then images+=(voters-api); fi
-    if [[ "$(changed '^(db/.*\.sql|db/Dockerfile|db/docker-init\.sh|bin/create-tables\.sh)')" == "true" ]]; then images+=(voters-db); fi
-    if [[ "$(changed '^(db/.*\.(py|sql|txt)|db/loader\.Dockerfile|bin/(load-data|kind-load-data|make-data-subset|upgrade-db|load-elections)\.sh)$')" == "true" ]]; then images+=(voters-loader); fi
-    if [[ "${go}" == "true" ]]; then images+=(voters-election-manager voters-sim-engine); fi
-    if [[ "$(changed '^(pom\.xml|simulator/|voters-api/pom\.xml|voters-api/src/main/resources/static/|newrelic/)')" == "true" ]]; then images+=(voters-sim-api); fi
+    images=("${changed_images[@]}")
 fi
 
 list=""
@@ -74,4 +80,5 @@ echo "deploy=${deploy}"
 echo "infra=${infra}"
 echo "workflows=${workflows}"
 echo "version_changed=${version_changed}"
+echo "image_files=${image_files}"
 echo "images=${list}"

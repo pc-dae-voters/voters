@@ -221,7 +221,7 @@ The images are on Docker Hub, `docker.io/paulcarltondae/voters-api`, `voters-ele
     --images voters-api,voters-election-manager,voters-sim-engine,voters-sim-api
 ```
 
-The `CI` and `CD` workflows, `.github/workflows`, do this: on a push to `main` or a pull request, `CD` calls `CI`, which runs the Java, Go, UI, script, manifest and workflow checks for the files a change touches, and if they pass builds and pushes the affected images. A pull request pushes them tagged `<version>-<branch>-<yymmdd-hhmmss>`, e.g. `1.2.3-claude-issue-10-261214-171500`, a new tag for each push to its branch, and merging it to `main` pushes the release, tagged with the version in `voters-api/pom.xml`, so set a new version there and in `simulator/api/pom.xml` for a release. `CD` can also be run manually, from the Actions tab or with `gh workflow run cd.yaml -f image=voters-api [-f tag=<tag>]`: it builds the image chosen, with the tag given or by default `<version>-<branch>-<yymmdd-hhmmss>`, without running `CI`. `CI` and `CD`'s `changes` job run on the `pc-dae-voters-voters-runners` runner scale set, and only `CD`'s `images` job on `cd-pc-dae-voters-voters`, whose environment has the Docker Hub write credentials (`DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`), so the pull request's own code, which `CI` runs, can't read them.
+The `CI` and `CD` workflows, `.github/workflows`, do this: on a push to `main` or a pull request, `CD` calls `CI`, which runs the Java, Go, UI, script, manifest and workflow checks for the files a change touches, and if they pass builds and pushes the affected images. A pull request pushes them tagged `<version>-<branch>-<yymmdd-hhmmss>`, e.g. `1.2.3-claude-issue-10-261214-171500`, a new tag for each push to its branch, and merging it to `main` pushes the release, tagged with the version in `voters-api/pom.xml`, so set a new version there and in `simulator/api/pom.xml` for a release. `CI` fails a change to what goes into an image that doesn't raise the version to the next patch, minor or major release after `main`'s, or whose two versions differ, `bin/ci-version-check.sh`, and `CD` skips, rather than overwrites, a release tag that is already published. `CD` can also be run manually, from the Actions tab or with `gh workflow run cd.yaml -f image=voters-api [-f tag=<tag>]`: it builds the image chosen, with the tag given or by default `<version>-<branch>-<yymmdd-hhmmss>`, without running `CI`. `CI` and `CD`'s `changes` job run on the `pc-dae-voters-voters-runners` runner scale set, and only `CD`'s `images` job on `cd-pc-dae-voters-voters`, whose environment has the Docker Hub write credentials (`DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`), so the pull request's own code, which `CI` runs, can't read them.
 
 #### Choosing the runners' cluster
 
@@ -498,7 +498,7 @@ The apps read these when their pods start. [Reloader](https://github.com/stakate
 
 New Relic APM, `newrelic/newrelic.yml`:
 
-- The agent, the root pom's `newrelic.version`, is in the voters-api and voters-sim-api images. `newrelic/run-java.sh`, their entrypoint, loads it only when `NEW_RELIC_AGENT_ENABLED` is true.
+- The agent, the root pom's `newrelic.version`, is in the voters-api and voters-sim-api images. `newrelic/run-java.sh`, their entrypoint, loads it only when `NEW_RELIC_AGENT_ENABLED` is true. It caps the heap at 60% of the container's memory limit, `-XX:MaxRAMPercentage=60`, leaving room for the agent, metaspace and thread stacks, and voters-api and sim-api both have a 768Mi limit, so they stay under the cluster's `KubeContainerMemoryHigh` alert, 70% of the limit.
 - It logs to the container's output. It sends obfuscated SQL, no request parameters, authorisation or cookie headers, and no logs, Loki has those.
 - The Go programs have no New Relic agent. Their traces reach New Relic through the gateway's OTLP New Relic pipeline.
 - The agent slows the app's start, which the startup probes allow for, and uses more memory.
@@ -539,7 +539,7 @@ Every app's log lines and every request carry ids, so one request, or all the wo
 
 ## Document Provenance
 
-This covers the [Tracing](#tracing) section and the tracing code it describes, added for [#45](https://github.com/pc-dae-voters/voters/issues/45), and its [Request, correlation and trace IDs](#request-correlation-and-trace-ids) section and the code it describes, added for [#48](https://github.com/pc-dae-voters/voters/issues/48), and the Reloader annotations, added for [#53](https://github.com/pc-dae-voters/voters/issues/53).
+This covers the [Tracing](#tracing) section and the tracing code it describes, added for [#45](https://github.com/pc-dae-voters/voters/issues/45), and its [Request, correlation and trace IDs](#request-correlation-and-trace-ids) section and the code it describes, added for [#48](https://github.com/pc-dae-voters/voters/issues/48), the Reloader annotations, added for [#53](https://github.com/pc-dae-voters/voters/issues/53), and the Spring apps' heap share and sim-api's memory, and the images' version check, added for [#55](https://github.com/pc-dae-voters/voters/issues/55).
 
 | Field | Value |
 |---|---|
@@ -549,17 +549,18 @@ This covers the [Tracing](#tracing) section and the tracing code it describes, a
 | AI Platform | Claude Code, GitHub Actions agent (Anthropic) |
 | Human Accountable | Paul Carlton |
 | Date of Generation | 27 December 2026, updated 28, 30 and 31 December 2026 |
-| Document Status | Draft v0.4 |
+| Document Status | Draft v0.5 |
 | Review Status | Unreviewed AI output |
 | Intended Audience and Distribution Scope | Developers and operators of the voters project, internal |
 | Personal Data | No. The dataset is synthetic, and the spans have no citizen's ids or query values. The request and correlation ids are random, or the caller's, and name no person |
-| Known Limitations | Not yet run in a cluster: the otel gateway's traces pipeline, pc-dae/observability#58, isn't merged. The New Relic agent was only started with a made-up licence key, so nothing was sent to New Relic. The request and correlation ids were tested by the apps' unit tests and voters-api's tracing test, not yet in a cluster. The Reloader annotations were checked with `bin/check-deploy.sh` and the cluster's Reloader settings, not yet by changing the ConfigMap on a cluster |
+| Known Limitations | Not yet run in a cluster: the otel gateway's traces pipeline, pc-dae/observability#58, isn't merged. The New Relic agent was only started with a made-up licence key, so nothing was sent to New Relic. The request and correlation ids were tested by the apps' unit tests and voters-api's tracing test, not yet in a cluster. The Reloader annotations were checked with `bin/check-deploy.sh` and the cluster's Reloader settings, not yet by changing the ConfigMap on a cluster. The 60% heap share and sim-api's 768Mi limit were checked with `bin/check-deploy.sh` and `tests/bin/run-java-test.sh`, not yet by watching the pods' memory on a cluster for a day |
 
 | Ref | Title | Type | Author/Source | Date | Classification | How Used |
 |---|---|---|---|---|---|---|
 | IDR-001 | Add Tracing to voter processes, issue #45 | GitHub issue | Paul Carlton | 27 December 2026 | Internal | The request |
 | IDR-008 | Request, Correlation and Trace IDs, issue #48 | GitHub issue | Paul Carlton | 30 December 2026 | Internal | The request for the ids |
 | IDR-009 | Roll the voters apps' pods when their tracing or New Relic settings change, with Reloader, issue #53, raised from pc-dae-gitops/aws-eks-voters#405 | GitHub issue | Claude agent, aws-eks-voters | 31 December 2026 | Internal | The request for the Reloader annotations |
+| IDR-011 | sim-api runs at 70% of its 512Mi memory limit with the New Relic agent, issue #55, raised from pc-dae-gitops/aws-eks-voters#421 | GitHub issue | Claude agent, aws-eks-voters | 31 December 2026 | Internal | The request for the memory and heap changes, and the pods' memory it measured |
 | IDR-010 | The kind cluster's `reloader-reloader` Deployment and its ClusterRole | Cluster state | k8s-paul-carlton-pauls-macbook-air | 31 December 2026 | Internal | That Reloader watches every namespace, the voters one too |
 | IDR-002 | I want to deploy tempo for tracing, pc-dae/observability#57, and its pull request #58 | GitHub issue and pull request | Paul Carlton, Claude agent | 27 December 2026 | Internal | The gateway's OTLP endpoint and traces pipelines |
 | IDR-003 | The voters repository's code, manifests and CI | Code File | voters repository | 27 December 2026 | Internal | What was changed |

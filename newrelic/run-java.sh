@@ -2,9 +2,10 @@
 
 # Runs a Spring app's jar, the voters-api and voters-sim-api images' entrypoint, at /app/run-java.sh, with the New Relic
 # Java agent when NEW_RELIC_AGENT_ENABLED is true, see newrelic/newrelic.yml. Without it the agent isn't loaded at all,
-# as a loaded agent without a licence key logs an error. The heap is 75% of the container's memory limit.
+# as a loaded agent without a licence key logs an error. The heap is at most 60% of the container's memory
+# limit, leaving the rest for metaspace, the code cache, thread stacks, direct buffers and the agent.
 # Usage: run-java.sh <jar> [<argument>...]
-# Version: 1.0
+# Version: 1.1
 
 set -eu
 
@@ -14,7 +15,7 @@ agent="${NEW_RELIC_AGENT_JAR:-/app/newrelic/newrelic-agent.jar}"
 
 case "${NEW_RELIC_AGENT_ENABLED:-false}" in
     true | TRUE | True)
-        exec java "-javaagent:${agent}" -XX:MaxRAMPercentage=75 -jar "${jar}" "$@"
+        exec java "-javaagent:${agent}" -XX:MaxRAMPercentage=60 -jar "${jar}" "$@"
         ;;
 esac
-exec java -XX:MaxRAMPercentage=75 -jar "${jar}" "$@"
+exec java -XX:MaxRAMPercentage=60 -jar "${jar}" "$@"

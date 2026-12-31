@@ -37,11 +37,11 @@ function check() {
     fi
 }
 
-check "unset" "" "-XX:MaxRAMPercentage=75 -jar /app/voters-api.jar --server.port=9090"
-check "false" "false" "-XX:MaxRAMPercentage=75 -jar /app/voters-api.jar --server.port=9090"
-check "true" "true" "${AGENT} -XX:MaxRAMPercentage=75 -jar /app/voters-api.jar --server.port=9090"
-check "TRUE" "TRUE" "${AGENT} -XX:MaxRAMPercentage=75 -jar /app/voters-api.jar --server.port=9090"
-check "yes isn't true" "yes" "-XX:MaxRAMPercentage=75 -jar /app/voters-api.jar --server.port=9090"
+check "unset" "" "-XX:MaxRAMPercentage=60 -jar /app/voters-api.jar --server.port=9090"
+check "false" "false" "-XX:MaxRAMPercentage=60 -jar /app/voters-api.jar --server.port=9090"
+check "true" "true" "${AGENT} -XX:MaxRAMPercentage=60 -jar /app/voters-api.jar --server.port=9090"
+check "TRUE" "TRUE" "${AGENT} -XX:MaxRAMPercentage=60 -jar /app/voters-api.jar --server.port=9090"
+check "yes isn't true" "yes" "-XX:MaxRAMPercentage=60 -jar /app/voters-api.jar --server.port=9090"
 if "${RUN}" >/dev/null 2>&1; then
     fail "it ran without a jar"
 fi
