@@ -109,12 +109,15 @@ spec:
               path: /actuator/health/readiness
               port: management
             periodSeconds: 10
+          # Its working set is about 540Mi with the New Relic agent: about 200Mi of committed heap, 210Mi of non-heap
+          # and 130Mi of native memory. With 768Mi that was 70%, at the cluster's KubeContainerMemoryHigh alert, and a
+          # full 60% heap would have gone over the limit, so 1Gi, #62. bin/check-deploy.sh checks the limit
           resources:
             requests:
               cpu: 100m
-              memory: 384Mi
+              memory: 512Mi
             limits:
-              memory: 768Mi
+              memory: 1Gi
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
