@@ -31,6 +31,11 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: bin/ci-changes.sh "${BASE}" "${GITHUB_SHA}" >> "${GITHUB_OUTPUT}"
+      # A change to what goes into an image needs the next version, as a merge publishes it as a release
+      - name: The images' version is raised when their files change, and simulator/api's matches voters-api's
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: bin/ci-version-check.sh "${BASE}" "${GITHUB_SHA}"
 
   java:
     needs: changes
@@ -124,13 +129,15 @@ jobs:
           shellcheck --version
           shellcheck bin/make-data-subset.sh bin/kind-load-data.sh bin/build-images.sh bin/ci-changes.sh \
             bin/check-deploy.sh bin/ci-runs-on-test.sh bin/load-status.sh bin/mgr-vm-details.sh bin/mgr-ssh.sh \
-            bin/check-infra.sh tests/bin/*.sh newrelic/run-java.sh
+            bin/check-infra.sh bin/ci-version-check.sh tests/bin/*.sh newrelic/run-java.sh
       - name: Test the data subset, the voters-loader Job's command, the loaders' order and the EKS load's status
         run: |
           tests/bin/make-data-subset-test.sh
           tests/bin/kind-load-data-test.sh
           tests/bin/load-data-test.sh
           tests/bin/load-status-test.sh
+      - name: Test the images' version check
+        run: tests/bin/ci-version-check-test.sh
       - name: Test the Spring images' entrypoint, which loads the New Relic agent only when it is enabled, and its configuration
         run: tests/bin/run-java-test.sh
       - name: Test the con-postcodes loader's batches, errors and warnings, with a stand-in database

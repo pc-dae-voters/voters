@@ -2,7 +2,8 @@
 # - A push to main or a pull request: runs CI, ci.yaml, first, and builds the images only if it passes.
 #   - A pull request pushes <version>-<branch>-<yymmdd-hhmmss>, e.g. 1.2.3-claude-issue-10-261214-171500, each push to
 #     its branch a new tag, see bin/ci-image-tag.sh. <version> is voters-api's in voters-api/pom.xml.
-#   - A push to main, the merge, pushes the release, <version>.
+#   - A push to main, the merge, pushes the release, <version>, unless it is already published, a released tag is
+#     immutable. CI's bin/ci-version-check.sh fails a change to an image's files that doesn't raise the version.
 # - A manual run, workflow_dispatch: builds the image chosen, tagged with the tag given, or by default
 #   <version>-<branch>-<yymmdd-hhmmss>. It doesn't run CI.
 # voters-loader has no data, the kind cluster's voters-loader Job mounts it, see deploy/kind/README.md.
@@ -122,8 +123,22 @@ jobs:
             exit 1
           fi
           docker login --username "${DOCKERHUB_USERNAME}" --password-stdin <<< "${DOCKERHUB_TOKEN}"
+      # A released tag is immutable: a merge whose version is already published skips it rather than overwriting it
+      - name: Is the release ${{ matrix.image }}:${{ needs.changes.outputs.tag }} already published?
+        id: published
+        if: steps.affected.outputs.build == 'true' && github.event_name == 'push'
+        env:
+          IMAGE: ${{ matrix.image }}
+          TAG: ${{ needs.changes.outputs.tag }}
+        run: |
+          if docker buildx imagetools inspect "${REGISTRY}/${IMAGE}:${TAG}" > /dev/null 2>&1; then
+            echo "::warning::${REGISTRY}/${IMAGE}:${TAG} is already published, not overwriting it, raise the version for a new release"
+            echo "exists=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "exists=false" >> "${GITHUB_OUTPUT}"
+          fi
       - name: Build and push ${{ matrix.image }}:${{ needs.changes.outputs.tag }}
-        if: steps.affected.outputs.build == 'true'
+        if: steps.affected.outputs.build == 'true' && steps.published.outputs.exists != 'true'
         env:
           IMAGE: ${{ matrix.image }}
           TAG: ${{ needs.changes.outputs.tag }}
