@@ -18,6 +18,8 @@ The manifests in this folder deploy the voters database, API and web UI, the ele
 
 CD pushes the images to Docker Hub, `docker.io/paulcarltondae`, see the repository's [README](../../README.md): merging to `main` pushes the release, tagged with the `voters-api` version in `voters-api/pom.xml`. To use them, set the app's `votersRegistry` to `docker.io/paulcarltondae` and `votersImageTag` to the release.
 
+A release only pushes the images it changed, unless it raises the version, which rebuilds them all, so an image can be at an earlier release than the others. Each image has its own tag setting, which defaults to `votersImageTag`: `votersApiImageTag`, `votersDbImageTag`, `votersLoaderImageTag`, `votersElectionManagerImageTag`, `votersSimEngineImageTag` (the simulation manager and workers) and `votersSimApiImageTag`. This lets the cluster repository's Flux image automation raise each image's tag when that image is released, with one image policy and setter per image. `bin/check-deploy.sh` checks every image's tag follows its own setting.
+
 Or build them and push them to the kind cluster's local registry, `localhost:5001`, the default `votersRegistry`, e.g. to try a change before pushing it:
 
 ```bash
@@ -67,7 +69,8 @@ The app's `config` in `apps.yaml` sets these, quote numbers and `true`, e.g. `vo
 | `votersNamesSample` | One in this many of the GB names are in the data subset | `200` |
 | `votersFullData` | `"true"` loads all of the data, not a subset, which takes hours | `false` |
 | `votersDataPath` | The data folder on the kind nodes, where the kind extra mounts it | `/var/local-host-data` |
-| `votersImageTag` | The images' tag | `0.0.1` |
+| `votersImageTag` | The images' tag, unless the image's own setting is set | `0.0.1` |
+| `votersApiImageTag`, `votersDbImageTag`, `votersLoaderImageTag`, `votersElectionManagerImageTag`, `votersSimEngineImageTag`, `votersSimApiImageTag` | One image's tag, see Images | `votersImageTag` |
 | `votersRegistry` | The images' registry | `localhost:5001` |
 | `votersDbStorage` | The database volume's size | `2Gi` |
 

@@ -46,7 +46,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: voters-api
-          image: ${votersRegistry:=localhost:5001}/voters-api:${votersImageTag:=0.0.1}
+          image: ${votersRegistry:=localhost:5001}/voters-api:${votersApiImageTag:=${votersImageTag:=0.0.1}}
           # bin/build-images.sh --restart pushes a new image with the same tag and restarts the deployment
           imagePullPolicy: Always
           env:
