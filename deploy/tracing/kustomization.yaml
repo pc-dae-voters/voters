@@ -13,9 +13,33 @@
 #   votersNewRelic          "true" to load the New Relic Java agent in voters-api and sim-api, which sends their
 #                           transactions, traces and errors to New Relic APM, with the newrelic-key secret's licenceKey,
 #                           an optional secret in the app's namespace, as the otel app's
+# The apps read these when their pods start, so Reloader, which the clusters run, rolls their pods when the app's config
+# ConfigMap changes, and the Spring apps' when the newrelic-key secret does, e.g. a rotated licence key. A change to
+# votersOtelEndpoint changes the pod templates itself, as Flux substitutes it. bin/check-deploy.sh checks every
+# Deployment and StatefulSet that reads either has the annotation
 apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 patches:
+  - target:
+      kind: (Deployment|StatefulSet)
+      name: (voters-api|sim-api|election-manager|sim-manager|sim-worker)
+    patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: reloaded
+        annotations:
+          configmap.reloader.stakater.com/reload: app-vars-${appName}
+  - target:
+      kind: Deployment
+      name: (voters-api|sim-api)
+    patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: reloaded
+        annotations:
+          secret.reloader.stakater.com/reload: newrelic-key
   # The Spring apps: Micrometer Tracing's OTLP exporter, see their application.yml, and the New Relic agent, see
   # newrelic/newrelic.yml and newrelic/run-java.sh
   - target:

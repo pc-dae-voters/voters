@@ -8,10 +8,12 @@
 # with a port one of their containers has, and that no Service exposes the Spring apps' management port, 8081, so the
 # ingress can't serve their health checks and metrics. Checks the apps' tracing settings, see deploy/tracing: each
 # has TRACING_ENABLED and the booleans and numbers from the app's config ConfigMap, and the Spring apps have the New
-# Relic agent's settings, with the licence key from the optional newrelic-key secret.
+# Relic agent's settings, with the licence key from the optional newrelic-key secret. Checks every Deployment and
+# StatefulSet that reads the app's config ConfigMap or the newrelic-key secret has Reloader's annotation for it, so
+# Reloader rolls its pods when it changes, as the apps only read them when they start.
 # Run by CI, see .github/workflows/ci.yaml
 # Usage: bin/check-deploy.sh [<folder>...], default deploy/kind deploy/eks. Needs kubectl, flux, kubeconform and yq
-# Version: 1.4
+# Version: 1.5
 
 set -euo pipefail
 
@@ -98,6 +100,20 @@ for folder in "$@"; do
             echo "${app} needs NEW_RELIC_LICENSE_KEY from the optional newrelic-key secret's licenseKey, not ${key:-nothing}, NEW_RELIC_AGENT_ENABLED from votersNewRelic, not ${enabled:-nothing}, and NEW_RELIC_APP_NAME ${app}, not ${name:-nothing}, see deploy/tracing" >&2
             exit 1
         fi
+    done
+    # Reloader rolls a workload's pods when a ConfigMap or Secret its annotations name changes, see deploy/tracing
+    for workload in $(yq -N 'select(.kind == "Deployment" or .kind == "StatefulSet") | .kind + "/" + .metadata.name' "${WORK}/substituted.yaml"); do
+        select="select(.kind + \"/\" + .metadata.name == \"${workload}\")"
+        for reloaded in "configmap app-vars-${appName} configMapKeyRef configMapRef" "secret newrelic-key secretKeyRef secretRef"; do
+            read -r type name key_ref env_ref <<< "${reloaded}"
+            reads="$(yq -N "${select} | .spec.template.spec | .. | select(has(\"${key_ref}\") or has(\"${env_ref}\")) | (.${key_ref}.name // .${env_ref}.name)" \
+                "${WORK}/substituted.yaml")"
+            annotation="$(yq -N "${select} | .metadata.annotations[\"${type}.reloader.stakater.com/reload\"] // \"\"" "${WORK}/substituted.yaml")"
+            if grep -qx -- "${name}" <<< "${reads}" && ! tr ',' '\n' <<< "${annotation}" | tr -d ' ' | grep -qx -- "${name}"; then
+                echo "${workload} reads the ${type} ${name}, so it needs the annotation ${type}.reloader.stakater.com/reload: ${name}, see deploy/tracing, so Reloader rolls its pods when it changes, not ${annotation:-none}" >&2
+                exit 1
+            fi
+        done
     done
     exposed="$(yq -N "select(.kind == \"Service\" and (.spec.ports[] | .port == ${MANAGEMENT_PORT} or .targetPort == ${MANAGEMENT_PORT} or .targetPort == \"management\")) | .metadata.name" \
         "${WORK}/substituted.yaml")"

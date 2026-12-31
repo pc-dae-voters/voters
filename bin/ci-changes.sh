@@ -35,7 +35,7 @@ java="$(changed '^(pom\.xml|mvnw|\.mvn/|voters-api/|simulator/api/|newrelic/)')"
 go="$(changed '^go/')"
 ui="$(changed '^(simulator/ui/|voters-api/src/main/resources/static/|tests/ui/)')"
 db="$(changed '^(db/|bin/|voters-cli/|tests/(bin|db)/|newrelic/)')"
-deploy="$(changed '^(deploy/|bin/check-deploy\.sh)')"
+deploy="$(changed '^(deploy/|debug/|bin/check-deploy\.sh|tests/bin/check-deploy-test\.sh)')"
 infra="$(changed '^(infra/aws/|bin/check-infra\.sh)')"
 workflows="$(changed '^(\.github/(workflows/|actionlint\.yaml)|bin/ci-runs-on)')"
 
