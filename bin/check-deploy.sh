@@ -10,10 +10,12 @@
 # has TRACING_ENABLED and the booleans and numbers from the app's config ConfigMap, and the Spring apps have the New
 # Relic agent's settings, with the licence key from the optional newrelic-key secret. Checks every Deployment and
 # StatefulSet that reads the app's config ConfigMap or the newrelic-key secret has Reloader's annotation for it, so
-# Reloader rolls its pods when it changes, as the apps only read them when they start.
+# Reloader rolls its pods when it changes, as the apps only read them when they start. Checks every voters image's tag
+# follows its own variable, IMAGE_TAGS, falling back to votersImageTag, so Flux image automation in the cluster
+# repository can raise each image's tag when that image is released, see deploy/kind/README.md.
 # Run by CI, see .github/workflows/ci.yaml
 # Usage: bin/check-deploy.sh [<folder>...], default deploy/kind deploy/eks. Needs kubectl, flux, kubeconform and yq
-# Version: 1.5
+# Version: 1.6
 
 set -euo pipefail
 
@@ -34,6 +36,15 @@ SCRAPED="voters-api sim-api election-manager sim-manager sim-worker"
 TRACED="${SCRAPED}"
 NEW_RELIC="voters-api sim-api"
 MANAGEMENT_PORT=8081
+# Each voters image's tag variable, which falls back to votersImageTag
+IMAGE_TAGS="voters-api=votersApiImageTag voters-db=votersDbImageTag voters-loader=votersLoaderImageTag
+voters-election-manager=votersElectionManagerImageTag voters-sim-engine=votersSimEngineImageTag
+voters-sim-api=votersSimApiImageTag"
+
+# The tag each voters image in $1 has, as <image>=<tag> lines
+function voters_image_tags() {
+    yq -N '.. | select(tag == "!!map" and has("image")) | .image' "$1" | sed -n 's|^.*/\(voters-[^:/]*\):\(.*\)$|\1=\2|p' | sort -u
+}
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "${WORK}"' EXIT
@@ -114,6 +125,29 @@ for folder in "$@"; do
                 exit 1
             fi
         done
+    done
+    # Each voters image follows its own tag variable, and without it votersImageTag
+    tag_vars=()
+    for pair in ${IMAGE_TAGS}; do tag_vars+=("${pair#*=}=own-${pair%%=*}"); done
+    env "${tag_vars[@]}" flux envsubst --strict < "${WORK}/built.yaml" > "${WORK}/own-tags.yaml"
+    votersImageTag=shared flux envsubst --strict < "${WORK}/built.yaml" > "${WORK}/shared-tag.yaml"
+    for line in $(voters_image_tags "${WORK}/own-tags.yaml"); do
+        image="${line%%=*}"
+        variable="$(tr -s ' \n' '\n' <<< "${IMAGE_TAGS}" | sed -n "s/^${image}=//p")"
+        if [[ -z "${variable}" ]]; then
+            echo "${image} has no tag variable in bin/check-deploy.sh's IMAGE_TAGS, add one for Flux image automation" >&2
+            exit 1
+        fi
+        if [[ "${line}" != "${image}=own-${image}" ]]; then
+            echo "${image}'s tag must be \${${variable}:=\${votersImageTag:=0.0.1}}, so its own variable sets it, not ${line#*=}" >&2
+            exit 1
+        fi
+    done
+    for line in $(voters_image_tags "${WORK}/shared-tag.yaml"); do
+        if [[ "${line#*=}" != "shared" ]]; then
+            echo "${line%%=*}'s tag must fall back to votersImageTag, not ${line#*=}" >&2
+            exit 1
+        fi
     done
     exposed="$(yq -N "select(.kind == \"Service\" and (.spec.ports[] | .port == ${MANAGEMENT_PORT} or .targetPort == ${MANAGEMENT_PORT} or .targetPort == \"management\")) | .metadata.name" \
         "${WORK}/substituted.yaml")"

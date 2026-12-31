@@ -2,9 +2,13 @@
 
 # Tests bin/check-deploy.sh's Reloader check: it passes on the repository's manifests, and fails when deploy/tracing
 # no longer gives the workloads that read the app's config ConfigMap, or the newrelic-key secret, Reloader's
-# annotation for it, so a change to either would not roll their pods. Runs the check on a copy of deploy/ and debug/.
+# annotation for it, so a change to either would not roll their pods. And its image tag check: it fails when an image's
+# tag doesn't follow its own variable, or doesn't fall back to votersImageTag, so Flux image automation couldn't raise
+# each image's tag. Runs the check on a copy of deploy/ and debug/.
 # Run by CI, see .github/workflows/ci.yaml
 # Usage: tests/bin/check-deploy-test.sh. Needs kubectl, flux, kubeconform and yq
+# The image tags are written with single quotes, they are Flux's variables, not the shell's
+# shellcheck disable=SC2016
 
 set -euo pipefail
 
@@ -45,6 +49,22 @@ for case in "configmap.reloader.stakater.com/reload|configmap app-vars-voters" \
         fail "check-deploy.sh passes without deploy/tracing's ${annotation} annotation"
     elif ! grep -q "reads the ${expected}, so it needs the annotation ${annotation}" "${WORK}/out"; then
         fail "check-deploy.sh fails without deploy/tracing's ${annotation} annotation, but not for it: $(cat "${WORK}/out")"
+    fi
+done
+
+# An image's tag, in a copy of the manifest, changed from following its own variable to one that doesn't
+for case in \
+    'deploy/sim/sim-api.yaml|${votersSimApiImageTag:=${votersImageTag:=0.0.1}}|${votersImageTag:=0.0.1}|voters-sim-api'"'"'s tag must be ${votersSimApiImageTag:=${votersImageTag:=0.0.1}}' \
+    'deploy/api/voters-api.yaml|${votersApiImageTag:=${votersImageTag:=0.0.1}}|${votersApiImageTag:=0.0.1}|voters-api'"'"'s tag must fall back to votersImageTag'; do
+    IFS='|' read -r file from to expected <<< "${case}"
+    copy
+    content="$(< "${WORK}/root/${file}")"
+    [[ "${content}" == *"${from}"* ]] || fail "${file} has no ${from}"
+    printf '%s\n' "${content//"${from}"/"${to}"}" > "${WORK}/root/${file}"
+    if "${WORK}/root/bin/check-deploy.sh" > "${WORK}/out" 2>&1; then
+        fail "check-deploy.sh passes with ${file}'s tag ${to}"
+    elif ! grep -qF -- "${expected}" "${WORK}/out"; then
+        fail "check-deploy.sh fails with ${file}'s tag ${to}, but not for it: $(cat "${WORK}/out")"
     fi
 done
 
