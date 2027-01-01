@@ -117,7 +117,7 @@ Each service's `accessPolicy()` says how its records relate to constituencies an
 | Update | `404 Not Found` if they can't read it, `403 Forbidden` if they can't change it, or if the changed record would be outside their access, e.g. moving a voter to another constituency, which is rolled back |
 | Delete | `404 Not Found` if they can't read it, `403 Forbidden` if they can't delete it |
 
-Other service methods are annotated with `@AccessChecked`, e.g. `CitizenService.markAsDeceased` is an update of `deaths`. `/api/statistics` counts only the records the user can read, and leaves out resources they can't read.
+Other service methods are annotated with `@AccessChecked`, e.g. `CitizenService.markAsDeceased` is an update of `deaths`. `/api/statistics` counts only the records the user can read, and leaves out resources they can't read. The aggregate statistics, `/api/statistics/citizens`, `voters` and `changes`, apply the same access in SQL, see [aggregates.md](aggregates.md).
 
 ### Granting and revoking
 

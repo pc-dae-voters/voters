@@ -124,3 +124,9 @@ voters:
     initial-password-rounds: 4
     # When citizens who have turned 18 are added as users, and those who have died removed
     user-sync-cron: "0 30 2 * * *"
+  # The aggregate statistics, /api/statistics/citizens, voters and changes, see service.AggregateStatisticsService:
+  # how long a query can run before it's cancelled, 503 Service Unavailable, and the work_mem its sorts and hashes use,
+  # for its transaction only, a number of kB or MB
+  statistics:
+    timeout: ${VOTERS_STATISTICS_TIMEOUT:PT30S}
+    work-mem: ${VOTERS_STATISTICS_WORK_MEM:32MB}

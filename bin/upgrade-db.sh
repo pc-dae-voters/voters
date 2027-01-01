@@ -4,7 +4,7 @@
 # added since it was loaded, in dependency order, then reruns db/extras.sql's indexes, views and functions. Tables that
 # exist are kept, so it can be run again. Run by bin/kind-load-data.sh when the data is already loaded, and by
 # bin/load-elections.sh
-# Version: 1.0
+# Version: 1.1
 # Author: Paul Carlton (mailto:paul.carlton@dae.mn)
 
 set -euo pipefail
@@ -28,6 +28,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 if [[ -f "${PROJECT_ROOT}/infra/db/db-env.sh" ]]; then
+    # shellcheck source=/dev/null
     source "${PROJECT_ROOT}/infra/db/db-env.sh"
 else
     export PGHOST="${PGHOST:-localhost}" PGPORT="${PGPORT:-5432}" PGDATABASE="${PGDATABASE:-voters}"
@@ -47,6 +48,7 @@ NEW_TABLES=(
     "votes:votes"
     "vacancies:vacancies"
     "sim:sim_config"
+    "voter-events:voter_events"
 )
 
 for entry in "${NEW_TABLES[@]}"; do
