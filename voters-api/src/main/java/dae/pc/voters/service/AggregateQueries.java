@@ -47,7 +47,7 @@ final class AggregateQueries {
     // registration. A citizen registered on :asOf without a registration now was removed since, and is counted in the
     // constituency they were removed from. The domicile of everyone else is the same as Domicile.citizenIn's
     private static final String PEOPLE = """
-            %s AS (
+            %1$s AS (
                 SELECT p0.*,
                        CASE WHEN p0.voter_id IS NOT NULL THEN p0.voter_constituency_id
                             WHEN p0.registered THEN p0.removed_constituency_id
@@ -55,13 +55,13 @@ final class AggregateQueries {
                 FROM (
                     SELECT c.id, c.gender, c.status_id, c.died, b.born, v.id AS voter_id, v.open_register,
                            CASE WHEN r.citizen_id IS NULL THEN
-                                    v.id IS NOT NULL AND (v.registration_date <= :asOf OR EXISTS (
+                                    v.id IS NOT NULL AND (v.registration_date <= %2$s OR EXISTS (
                                         SELECT 1 FROM voter_events e
-                                        WHERE e.citizen_id = c.id AND e.event = 'REGISTERED' AND e.event_date <= :asOf))
+                                        WHERE e.citizen_id = c.id AND e.event = 'REGISTERED' AND e.event_date <= %2$s))
                                 ELSE COALESCE((
                                     SELECT e.event = 'REGISTERED' FROM voter_events e
                                     WHERE e.citizen_id = c.id AND e.event IN ('REGISTERED', 'REMOVED')
-                                      AND e.event_date <= :asOf
+                                      AND e.event_date <= %2$s
                                     ORDER BY e.id DESC LIMIT 1), FALSE) END AS registered,
                            v.constituency_id AS voter_constituency_id,
                            r.from_constituency_id AS removed_constituency_id,
@@ -73,7 +73,7 @@ final class AggregateQueries {
                     LEFT JOIN removals r ON r.citizen_id = c.id
                     LEFT JOIN registrations m ON m.citizen_id = b.mother_id
                     LEFT JOIN registrations f ON f.citizen_id = b.father_id
-                    WHERE %s
+                    WHERE %3$s
                 ) p0
             )""";
 
@@ -91,8 +91,12 @@ final class AggregateQueries {
                      SELECT b2.citizen_id FROM births b2 JOIN registrations r2 ON r2.citizen_id = b2.father_id
                      WHERE r2.constituency_id IN (:narrow))""";
 
-    private static String people(String name, List<String> where) {
-        return REGISTRATIONS + ",\n" + PEOPLE.formatted(name, where.isEmpty() ? "TRUE" : String.join(" AND ", where));
+    /**
+     * @param registeredOn the date whether each citizen was registered is worked out on, :asOf for the counts
+     */
+    private static String people(String name, String registeredOn, List<String> where) {
+        return REGISTRATIONS + ",\n" + PEOPLE.formatted(name, registeredOn,
+                where.isEmpty() ? "TRUE" : String.join(" AND ", where));
     }
 
     static final String AGE = "date_part('year', age(CAST(:asOf AS date), p.born))";
@@ -149,7 +153,7 @@ final class AggregateQueries {
         addFilters(filter, where, params);
 
         StringBuilder sql = new StringBuilder("WITH ")
-                .append(people("people", peopleWhere(voters, narrow, params)))
+                .append(people("people", ":asOf", peopleWhere(voters, narrow, params)))
                 .append("\nSELECT ");
         columns.forEach(c -> sql.append(c).append(", "));
         sql.append("count(*) AS n\nFROM people p\n")
@@ -228,10 +232,12 @@ final class AggregateQueries {
     }
 
     /**
-     * The measures of the changes between two dates, the columns of changes' rows.
+     * The measures of the changes between two dates, the columns of changes' rows. removalsAfterDeath, the removals of
+     * voters who had died by the day they were removed, isn't a column of the response: those voters left the register's
+     * counts when they died, in voterDeaths, so the net change doesn't subtract their removal again.
      */
     static final List<String> MEASURES = List.of("births", "deaths", "registrations", "movesIn", "movesOut", "removals",
-            "voterDeaths");
+            "voterDeaths", "removalsAfterDeath");
 
     /**
      * The SQL counting the changes between :from and :to, inclusive, by constituency or nation. A measure whose access
@@ -269,6 +275,9 @@ final class AggregateQueries {
             parts.add("SELECT e.from_constituency_id, 'movesOut'" + moves + voterAccess.on("e.from_constituency_id"));
             parts.add("SELECT e.from_constituency_id, 'removals' FROM voter_events e WHERE e.event = 'REMOVED' "
                     + "AND e.event_date BETWEEN :from AND :to AND " + voterAccess.on("e.from_constituency_id"));
+            parts.add("SELECT e.from_constituency_id, 'removalsAfterDeath' FROM voter_events e "
+                    + "JOIN citizen dc ON dc.id = e.citizen_id AND dc.died <= e.event_date WHERE e.event = 'REMOVED' "
+                    + "AND e.event_date BETWEEN :from AND :to AND " + voterAccess.on("e.from_constituency_id"));
         }
         if (parts.isEmpty()) {
             throw new IllegalArgumentException("No measure can be counted without access to citizens or voters");
@@ -285,7 +294,7 @@ final class AggregateQueries {
         }
 
         StringBuilder sql = new StringBuilder("WITH ")
-                .append(people("changed", List.of("(c.died BETWEEN :from AND :to "
+                .append(people("changed", "c.died - 1", List.of("(c.died BETWEEN :from AND :to "
                         + "OR c.id IN (SELECT citizen_id FROM births WHERE date BETWEEN :from AND :to))")))
                 .append(",\ncounted (constituency_id, measure) AS (\n    ")
                 .append(String.join("\n    UNION ALL ", parts))

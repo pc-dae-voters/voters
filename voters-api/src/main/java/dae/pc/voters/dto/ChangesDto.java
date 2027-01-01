@@ -43,9 +43,11 @@ public record ChangesDto(
             Long movesOut,
             @Schema(description = "Voter registrations deleted in the period")
             Long removals,
-            @Schema(description = "Registered voters who died in the period")
+            @Schema(description = "Voters who died in the period, registered the day before they died")
             Long voterDeaths,
-            @Schema(description = "The change in registered voters: registrations + movesIn - movesOut - removals - voterDeaths")
+            @Schema(description = "The change in living registered voters: registrations + movesIn - movesOut - "
+                    + "removals - voterDeaths, except that a voter removed after they died is only counted once, in "
+                    + "voterDeaths")
             Long netVoterChange
     ) {
     }

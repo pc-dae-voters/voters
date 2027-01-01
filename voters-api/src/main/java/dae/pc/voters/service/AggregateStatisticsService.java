@@ -369,8 +369,10 @@ public class AggregateStatisticsService {
         long movesOut = rs.getLong("movesOut");
         long removals = rs.getLong("removals");
         long voterDeaths = rs.getLong("voterDeaths");
+        // A voter removed after they died left the count when they died, in voterDeaths, so count them once
+        long removalsAfterDeath = rs.getLong("removalsAfterDeath");
         return new ChangesDto.Counts(births, deaths, registrations, movesIn, movesOut, removals, voterDeaths,
-                registrations + movesIn - movesOut - removals - voterDeaths);
+                registrations + movesIn - movesOut - (removals - removalsAfterDeath) - voterDeaths);
     }
 
     static ChangesDto.Counts totals(List<ChangesDto.Row> rows, boolean citizens, boolean voters) {

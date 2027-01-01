@@ -56,6 +56,9 @@ import static org.mockito.Mockito.when;
  * 7   F   1980-01-01  Beta, then Alpha           2026-06-01, open       moved 2026-11-01, status F
  * 8   M   2026-09-01  Alpha, mother 7's          no                     born in the period
  * 9   F   1960-01-01  none, Beta until removed   2005-01-01, edited     registration removed 2025-06-01
+ * 10  M   1945-01-01  Alpha until removed        2000-01-01, open       died 2024-03-01, removed that day
+ * 11  F   1946-01-01  Alpha until removed, then  2000-01-01, open       removed 2024-02-01, died 2024-04-01
+ *                     none
  * </pre>
  */
 class AggregateStatisticsDatabaseTest {
@@ -87,13 +90,14 @@ class AggregateStatisticsDatabaseTest {
                 INSERT INTO citizen (id, status_id, gender, died) VALUES
                     (1, 2, 'M', NULL), (2, 2, 'F', NULL), (3, 2, 'F', NULL), (4, 2, 'M', NULL),
                     (5, 2, 'F', '2020-05-01'), (6, 2, 'M', NULL), (7, 4, 'F', NULL), (8, 2, 'M', NULL),
-                    (9, 2, 'F', NULL);
+                    (9, 2, 'F', NULL), (10, 2, 'M', '2024-03-01'), (11, 2, 'F', '2024-04-01');
                 INSERT INTO births (citizen_id, date, gender, mother_id, father_id) VALUES
                     (1, '1950-01-01', 'M', NULL, NULL), (2, '1990-06-01', 'F', NULL, NULL),
                     (3, '1955-03-01', 'F', NULL, NULL), (4, '2015-05-01', 'M', 2, 1),
                     (5, '1940-01-01', 'F', NULL, NULL), (6, '2000-01-01', 'M', NULL, NULL),
                     (7, '1980-01-01', 'F', NULL, NULL), (8, '2026-09-01', 'M', 7, NULL),
-                    (9, '1960-01-01', 'F', NULL, NULL);
+                    (9, '1960-01-01', 'F', NULL, NULL), (10, '1945-01-01', 'M', NULL, NULL),
+                    (11, '1946-01-01', 'F', NULL, NULL);
                 INSERT INTO voters (citizen_id, address_id, open_register, registration_date) VALUES
                     (1, 10, TRUE, '2000-01-01'), (2, 20, FALSE, '2010-01-01'), (3, 30, TRUE, '2000-01-01'),
                     (5, 10, TRUE, '2000-01-01'), (7, 20, TRUE, '2026-06-01');
@@ -101,7 +105,12 @@ class AggregateStatisticsDatabaseTest {
                 UPDATE voters SET address_id = 10, registration_date = '2026-11-01' WHERE citizen_id = 7;
                 -- 9 registered in 2005 and removed in 2025, so she is only counted as a voter before then
                 INSERT INTO voters (citizen_id, address_id, open_register, registration_date) VALUES
-                    (9, 20, FALSE, '2005-01-01');
+                    (9, 20, FALSE, '2005-01-01'), (10, 10, TRUE, '2000-01-01'), (11, 10, TRUE, '2000-01-01');
+                -- 11 is removed before she dies, 10 on the day he dies
+                UPDATE sim_clock SET anchor_sim = '2024-02-01 12:00';
+                DELETE FROM voters WHERE citizen_id = 11;
+                UPDATE sim_clock SET anchor_sim = '2024-03-01 12:00';
+                DELETE FROM voters WHERE citizen_id = 10;
                 UPDATE sim_clock SET anchor_sim = '2025-06-01 12:00';
                 DELETE FROM voters WHERE citizen_id = 9;
                 -- A change that isn't a move isn't recorded
@@ -219,10 +228,10 @@ class AggregateStatisticsDatabaseTest {
 
     @Test
     void countsOnAPastDate() {
-        // On 1 January 2020 5 was alive, 4 was born, 9 was registered, 7 and 8 weren't registered or born, and 7's
-        // first registration, before her move, was later
+        // On 1 January 2020 5 was alive, 4 was born, 9, 10 and 11 were registered, 7 and 8 weren't registered or
+        // born, and 7's first registration, before her move, was later
         AggregateDto dto = service.count(true, List.of(), LocalDate.of(2020, 1, 1), StatisticsFilter.NONE);
-        assertThat(dto.total()).isEqualTo(5);
+        assertThat(dto.total()).isEqualTo(7);
         AggregateDto citizens = service.count(false, List.of(StatisticsGroup.AGE_BAND), LocalDate.of(2020, 1, 1),
                 new StatisticsFilter(null, null, null, 17, null, null, null));
         assertThat(byGroup(citizens, "ageBand")).containsExactly(Map.entry("0-17", 1L));
@@ -230,10 +239,11 @@ class AggregateStatisticsDatabaseTest {
 
     @Test
     void aVoterRemovedSinceIsCountedOnAPastDateWhereTheyWereRemovedFrom() {
-        // 9 was registered in Beta until her removal on 1 June 2025, when 1, 2 and 3 were registered too
+        // 9 was registered in Beta until her removal on 1 June 2025, when 1, 2 and 3 were registered too, and, in
+        // 2020, 10 and 11 in Alpha
         AggregateDto before = service.count(true, List.of(StatisticsGroup.CONSTITUENCY), LocalDate.of(2020, 1, 1),
                 StatisticsFilter.NONE);
-        assertThat(byGroup(before, "constituencyId")).containsExactly(Map.entry(1, 2L), Map.entry(2, 2L),
+        assertThat(byGroup(before, "constituencyId")).containsExactly(Map.entry(1, 4L), Map.entry(2, 2L),
                 Map.entry(3, 1L));
         assertThat(service.count(true, List.of(), LocalDate.of(2025, 5, 31), StatisticsFilter.NONE).total())
                 .isEqualTo(4);
@@ -333,6 +343,30 @@ class AggregateStatisticsDatabaseTest {
             assertThat(r.changes().voterDeaths()).isEqualTo(1);
             assertThat(r.changes().netVoterChange()).isEqualTo(-1);
         });
+    }
+
+    private Map<Object, ChangesDto.Counts> changes(LocalDate from, LocalDate to) {
+        Map<Object, ChangesDto.Counts> rows = new java.util.HashMap<>();
+        service.changes(from, to, null, null, null, null, null).rows()
+                .forEach(r -> rows.put(r.group().get("constituencyId"), r.changes()));
+        return rows;
+    }
+
+    @Test
+    void aVoterWhoDiesAndIsRemovedIsCountedOnceInTheNetChange() {
+        // 10 was registered the day before he died, so he is a voter's death, and his removal that day isn't
+        // subtracted again. 11 was removed before she died, so her death isn't a voter's, and she is in no
+        // constituency when she dies
+        Map<Object, ChangesDto.Counts> year = changes(LocalDate.of(2024, 1, 1), LocalDate.of(2024, 12, 31));
+        assertThat(year.get(1)).isEqualTo(new ChangesDto.Counts(0L, 1L, 0L, 0L, 0L, 2L, 1L, -2L));
+        assertThat(year.get(null)).isEqualTo(new ChangesDto.Counts(0L, 1L, 0L, 0L, 0L, 0L, 0L, 0L));
+        // Period by period, each voter is subtracted once
+        assertThat(changes(LocalDate.of(2024, 2, 1), LocalDate.of(2024, 2, 29)).get(1))
+                .isEqualTo(new ChangesDto.Counts(0L, 0L, 0L, 0L, 0L, 1L, 0L, -1L));
+        assertThat(changes(LocalDate.of(2024, 3, 1), LocalDate.of(2024, 3, 1)).get(1))
+                .isEqualTo(new ChangesDto.Counts(0L, 1L, 0L, 0L, 0L, 1L, 1L, -1L));
+        assertThat(changes(LocalDate.of(2024, 4, 1), LocalDate.of(2024, 4, 1)).get(null))
+                .isEqualTo(new ChangesDto.Counts(0L, 1L, 0L, 0L, 0L, 0L, 0L, 0L));
     }
 
     @Test

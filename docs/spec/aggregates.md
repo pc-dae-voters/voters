@@ -77,7 +77,7 @@ The `voters` table only holds each registration's current address, and a move ov
 - A citizen who has been removed, and maybe registered again, was registered on `asOf` if their last `REGISTERED` or `REMOVED` event dated by then, in the order they happened, is a registration. So a voter removed since `asOf` is still counted on `asOf`, in the constituency they were removed from, as `VOTER_STATUS` `EDITED_REGISTER`, as the register doesn't keep whether a removed voter was on the open register.
 - A registration made again with a `registration_date` before its removal, e.g. a loader's, counts from that date, so between the removal and the new registration the voter is counted as registered.
 
-It uses each registered person's current address, or a removed voter's last, so on a past date, someone who has moved since is counted where they live now. Use `changes` for the moves. `changes`' voters' deaths count the citizens who died in the period and were registered on `to`, including those removed since.
+It uses each registered person's current address, or a removed voter's last, so on a past date, someone who has moved since is counted where they live now. Use `changes` for the moves. `changes`' voters' deaths count the citizens who died in the period and were registered the day before they died, whether or not they were removed afterwards. A voter removed before they died isn't a voter's death. `removals` counts every removal, but the net change doesn't subtract the removal of a voter who had died by the day of the removal, as they left the register's count when they died. So the net change counts each voter who leaves once, whichever period their removal falls in.
 
 ## Limits and performance
 
