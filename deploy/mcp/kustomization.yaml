@@ -1,0 +1,5 @@
+# voters-mcp, the read-only MCP server over voters-api and sim-api, see go/README.md, used by deploy/kind and deploy/eks
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - voters-mcp.yaml

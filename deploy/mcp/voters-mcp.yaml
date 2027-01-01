@@ -1,0 +1,85 @@
+# voters-mcp, the voters-mcp image, see go/cmd/voters-mcp: a read-only MCP server over voters-api and sim-api, for
+# Claude agents, on /mcp. It acts as the caller: each request carries the user's voters-api token, which it passes on,
+# so it has no credentials, no Secret and no database access. A ClusterIP Service only, no ingress: the chat service
+# reaches it in the cluster, and a laptop through kubectl port-forward, see go/README.md
+apiVersion: v1
+kind: Service
+metadata:
+  name: voters-mcp
+  namespace: ${nameSpace}
+  labels:
+    app: voters-mcp
+spec:
+  type: ClusterIP
+  selector:
+    app: voters-mcp
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: voters-mcp
+  namespace: ${nameSpace}
+  labels:
+    app: voters-mcp
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: voters-mcp
+  template:
+    metadata:
+      # The cluster's collector scrapes the metrics, see go/internal/health and go/internal/votersmcp
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        prometheus.io/path: /metrics
+      labels:
+        app: voters-mcp
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: voters-mcp
+          image: ${votersRegistry:=localhost:5001}/voters-mcp:${votersMcpImageTag:=${votersImageTag:=0.0.1}}
+          imagePullPolicy: Always
+          env:
+            - name: VOTERS_API_URL
+              value: http://voters-api:8080
+            - name: SIM_API_URL
+              value: http://sim-api:8080
+            - name: GOMEMLIMIT
+              value: 100MiB
+          ports:
+            - name: http
+              containerPort: 8080
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 20
+            failureThreshold: 6
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true

@@ -11,7 +11,7 @@
     </parent>
 
     <artifactId>sim-api</artifactId>
-    <version>1.3.1</version>
+    <version>1.4.0</version>
     <packaging>jar</packaging>
 
     <name>Simulator API</name>
@@ -58,6 +58,13 @@
         <dependency>
             <groupId>net.ttddyy.observation</groupId>
             <artifactId>datasource-micrometer-spring-boot</artifactId>
+        </dependency>
+        <!-- The OpenAPI spec, /v3/api-docs, and Swagger UI, /swagger-ui.html, as voters-api's, which voters-mcp's tool
+             schemas follow -->
+        <dependency>
+            <groupId>org.springdoc</groupId>
+            <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+            <version>${springdoc.version}</version>
         </dependency>
         <dependency>
             <groupId>org.postgresql</groupId>

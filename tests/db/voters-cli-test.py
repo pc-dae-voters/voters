@@ -1,11 +1,13 @@
 """Tests voters-cli/voters-cli.py's error messages against a stand-in API on localhost: a server error has the
 request id, from the problem details, the X-Request-ID header or the one it sent, so a user can quote it, and a client
-error hasn't, and each call sends a new request id.
+error hasn't, and each call sends a new request id. And that the token command prints the token, or fails without one.
 Needs no database. Run by CI, see .github/workflows/ci.yaml
 Usage: python3 tests/db/voters-cli-test.py
 """
 
+import contextlib
 import http.server
+import io
 import importlib.util
 import json
 import os
@@ -85,6 +87,28 @@ class ErrorMessagesTest(unittest.TestCase):
         SENT.clear()
         message = self.error("citizens/5")
         self.assertIn(f"(request id {SENT[0]})", message)
+
+
+class TokenTest(unittest.TestCase):
+    def run_cli(self, *argv):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli.main(list(argv))
+        return code, out.getvalue(), err.getvalue()
+
+    def test_prints_the_token(self):
+        code, out, _ = self.run_cli("--url", "http://127.0.0.1:1", "--token", "abc.def", "token")
+        self.assertEqual((code, out), (0, "abc.def\n"))
+
+    def test_fails_when_not_signed_in(self):
+        old = cli.TOKENS_FILE
+        cli.TOKENS_FILE = os.path.join(os.path.dirname(__file__), "no-such-tokens.json")
+        try:
+            code, out, err = self.run_cli("--url", "http://127.0.0.1:1", "token")
+        finally:
+            cli.TOKENS_FILE = old
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("Not signed in", err)
 
 
 if __name__ == "__main__":

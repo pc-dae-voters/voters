@@ -68,6 +68,11 @@ jdbc:
     include-parameter-values: false
   includes: query
 
+# The OpenAPI spec at /v3/api-docs and Swagger UI, as voters-api's, see voters-mcp's tools in go/internal/votersmcp
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+
 simulator:
   # voters-api, which signs users in, see /api/auth/me
   voters-api-url: ${VOTERS_API_URL:http://voters-api:8080}

@@ -13,12 +13,13 @@ The manifests in this folder deploy the voters database, API and web UI, the ele
 | `election-manager` StatefulSet | `voters-election-manager`, `go/Dockerfile` | Opens, closes and declares elections, and calls by-elections, from `deploy/election-manager`, see [go/README.md](../../go/README.md) |
 | `sim-manager` Deployment and `sim-worker` StatefulSet | `voters-sim-engine`, `go/Dockerfile` | The simulation, from `deploy/sim`. The manager scales the workers to the simulator's worker count, default 2 |
 | `sim-api` Deployment and Service | `voters-sim-api`, `simulator/Dockerfile` | The simulator UI and API at `https://voters.<dnsSuffix>/simulator/`, from `deploy/sim`, see [simulator/README.md](../../simulator/README.md) |
+| `voters-mcp` Deployment and ClusterIP Service | `voters-mcp`, `go/Dockerfile` | The read-only MCP server over voters-api and sim-api, for Claude agents, from `deploy/mcp`, reached with `kubectl port-forward`, see [go/README.md](../../go/README.md#voters-mcp-the-mcp-server) |
 
 ## Images
 
 CD pushes the images to Docker Hub, `docker.io/paulcarltondae`, see the repository's [README](../../README.md): merging to `main` pushes the release, tagged with the `voters-api` version in `voters-api/pom.xml`. To use them, set the app's `votersRegistry` to `docker.io/paulcarltondae` and `votersImageTag` to the release.
 
-A release only pushes the images it changed, unless it raises the version, which rebuilds them all, so an image can be at an earlier release than the others. Each image has its own tag setting, which defaults to `votersImageTag`: `votersApiImageTag`, `votersDbImageTag`, `votersLoaderImageTag`, `votersElectionManagerImageTag`, `votersSimEngineImageTag` (the simulation manager and workers) and `votersSimApiImageTag`. This lets the cluster repository's Flux image automation raise each image's tag when that image is released, with one image policy and setter per image. `bin/check-deploy.sh` checks every image's tag follows its own setting.
+A release only pushes the images it changed, unless it raises the version, which rebuilds them all, so an image can be at an earlier release than the others. Each image has its own tag setting, which defaults to `votersImageTag`: `votersApiImageTag`, `votersDbImageTag`, `votersLoaderImageTag`, `votersElectionManagerImageTag`, `votersSimEngineImageTag` (the simulation manager and workers), `votersSimApiImageTag` and `votersMcpImageTag`. This lets the cluster repository's Flux image automation raise each image's tag when that image is released, with one image policy and setter per image. `bin/check-deploy.sh` checks every image's tag follows its own setting.
 
 Or build them and push them to the kind cluster's local registry, `localhost:5001`, the default `votersRegistry`, e.g. to try a change before pushing it:
 
@@ -70,7 +71,7 @@ The app's `config` in `apps.yaml` sets these, quote numbers and `true`, e.g. `vo
 | `votersFullData` | `"true"` loads all of the data, not a subset, which takes hours | `false` |
 | `votersDataPath` | The data folder on the kind nodes, where the kind extra mounts it | `/var/local-host-data` |
 | `votersImageTag` | The images' tag, unless the image's own setting is set | `0.0.1` |
-| `votersApiImageTag`, `votersDbImageTag`, `votersLoaderImageTag`, `votersElectionManagerImageTag`, `votersSimEngineImageTag`, `votersSimApiImageTag` | One image's tag, see Images | `votersImageTag` |
+| `votersApiImageTag`, `votersDbImageTag`, `votersLoaderImageTag`, `votersElectionManagerImageTag`, `votersSimEngineImageTag`, `votersSimApiImageTag`, `votersMcpImageTag` | One image's tag, see Images | `votersImageTag` |
 | `votersRegistry` | The images' registry | `localhost:5001` |
 | `votersDbStorage` | The database volume's size | `2Gi` |
 

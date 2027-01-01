@@ -6,7 +6,7 @@
 #                           gateway, which sends them to Tempo and New Relic, once it has a traces pipeline, see
 #                           pc-dae/observability's otel README
 #   votersOtelEndpoint      the collector, default http://gateway-collector.otel.svc:4318, the gateway's OTLP/HTTP port
-#   votersTraceRatio        the share of voters-api's and sim-api's requests traced, when the caller didn't decide,
+#   votersTraceRatio        the share of voters-api's, sim-api's and voters-mcp's requests traced, when the caller didn't decide,
 #                           default 1.0, all of them
 #   votersTickTraceRatio    the share of the Go programs' ticks, daily tasks and simulated ballots traced, default 0.1,
 #                           as there are thousands an hour. A traced ballot's voters-api requests are traced too
@@ -52,6 +52,19 @@ patches:
           metadata:
             annotations:
               voters.pc-dae/settings: "votersTracing=${votersTracing:=},votersTickTraceRatio=${votersTickTraceRatio:=}"
+  - target:
+      kind: Deployment
+      name: voters-mcp
+    patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: settings
+      spec:
+        template:
+          metadata:
+            annotations:
+              voters.pc-dae/settings: "votersTracing=${votersTracing:=},votersTraceRatio=${votersTraceRatio:=}"
   - target:
       kind: Deployment
       name: (voters-api|sim-api)
@@ -166,6 +179,40 @@ patches:
             configMapKeyRef:
               name: app-vars-${appName}
               key: votersTickTraceRatio
+              optional: true
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: OTEL_RESOURCE_ATTRIBUTES
+          value: service.namespace=${nameSpace}
+  # voters-mcp, a Go program that serves requests: the same exporter as the other Go programs, with the requests' share,
+  # votersTraceRatio, as the Spring apps', a trace the caller started, e.g. the chat service's, keeps its decision
+  - target:
+      kind: Deployment
+      name: voters-mcp
+    patch: |
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: TRACING_ENABLED
+          valueFrom:
+            configMapKeyRef:
+              name: app-vars-${appName}
+              key: votersTracing
+              optional: true
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: OTEL_EXPORTER_OTLP_ENDPOINT
+          value: ${votersOtelEndpoint:=http://gateway-collector.otel.svc:4318}
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: OTEL_TRACES_SAMPLER_ARG
+          valueFrom:
+            configMapKeyRef:
+              name: app-vars-${appName}
+              key: votersTraceRatio
               optional: true
       - op: add
         path: /spec/template/spec/containers/0/env/-
