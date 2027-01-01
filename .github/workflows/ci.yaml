@@ -64,6 +64,10 @@ jobs:
           go-version-file: go/go.mod
           cache-dependency-path: go/go.sum
       - run: go build ./... && go vet ./... && go test ./...
+      # Each Go image's CMD must be a command in go/cmd, or CD's image build fails
+      - name: Test that every Go command has an image, built from go/cmd
+        working-directory: .
+        run: tests/bin/build-images-test.sh
       - name: gofmt
         run: |
           unformatted=$(gofmt -l .)
@@ -138,6 +142,8 @@ jobs:
           tests/bin/load-status-test.sh
       - name: Test the images' version check
         run: tests/bin/ci-version-check-test.sh
+      - name: Test that every image has its Dockerfile, and every Go image a command in go/cmd
+        run: tests/bin/build-images-test.sh
       - name: Test the Spring images' entrypoint, which loads the New Relic agent only when it is enabled, and its configuration
         run: tests/bin/run-java-test.sh
       - name: Test the con-postcodes loader's batches, errors and warnings, with a stand-in database

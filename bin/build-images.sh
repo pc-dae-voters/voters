@@ -3,7 +3,7 @@
 # Build the voters-api, voters-db, voters-loader, voters-election-manager, voters-sim-engine, voters-sim-api and voters-mcp
 # images and push them to the kind cluster's local registry, or another
 # registry, e.g. Docker Hub for the EKS cluster
-# Version: 1.4
+# Version: 1.5
 # Author: Paul Carlton (mailto:paul.carlton@dae.mn)
 
 set -euo pipefail
@@ -23,6 +23,8 @@ function usage() {
     echo "  --images <images>       Comma separated images to build, default voters-api,voters-db,voters-loader," >&2
     echo "                          voters-election-manager,voters-sim-engine,voters-sim-api,voters-mcp" >&2
     echo "  --restart              Delete the pods that use the built images, in the voters namespace, to use them" >&2
+    echo "  --dry-run              Check each image's Dockerfile and Go command exist, and print the docker commands" >&2
+    echo "                          instead of running them, see tests/bin/build-images-test.sh" >&2
     echo "  --debug                Enable debug mode (set -x)" >&2
     exit 1
 }
@@ -36,6 +38,7 @@ REGISTRY="localhost:${KIND_REGISTRY_PORT:-5001}"
 PLATFORM=""
 IMAGES="voters-api,voters-db,voters-loader,voters-election-manager,voters-sim-engine,voters-sim-api,voters-mcp"
 RESTART=false
+DRY_RUN=false
 NAMESPACE="voters"
 
 while [[ $# -gt 0 ]]; do
@@ -45,6 +48,7 @@ while [[ $# -gt 0 ]]; do
         --platform) PLATFORM="$2"; shift 2 ;;
         --images) IMAGES="$2"; shift 2 ;;
         --restart) RESTART=true; shift ;;
+        --dry-run) DRY_RUN=true; shift ;;
         --debug) set -x; shift ;;
         --help) usage ;;
         *) echo "Unknown argument: $1" >&2; usage ;;
@@ -69,15 +73,33 @@ for image in "${images[@]}"; do
     context="${ROOT_DIR}"
     case "${image}" in
         voters-api) dockerfile="voters-api/Dockerfile" ;;
+        # The Go images, each built from go/Dockerfile with its command, go/cmd/<command>
         voters-election-manager|voters-sim-engine|voters-mcp)
+            case "${image}" in
+                voters-election-manager) command=election-manager ;;
+                voters-sim-engine) command=sim-engine ;;
+                voters-mcp) command=voters-mcp ;;
+            esac
+            if [[ ! -d "${ROOT_DIR}/go/cmd/${command}" ]]; then
+                echo "${image}'s command, go/cmd/${command}, doesn't exist" >&2
+                exit 1
+            fi
             dockerfile="go/Dockerfile"; context="${ROOT_DIR}/go"
-            build_args=(--build-arg "CMD=${image#voters-}" --build-arg "VERSION=${TAG}") ;;
+            build_args=(--build-arg "CMD=${command}" --build-arg "VERSION=${TAG}") ;;
         voters-sim-api) dockerfile="simulator/Dockerfile" ;;
         voters-db) dockerfile="db/Dockerfile" ;;
         voters-loader) dockerfile="db/loader.Dockerfile" ;;
     esac
+    if [[ ! -f "${ROOT_DIR}/${dockerfile}" ]]; then
+        echo "${image}'s Dockerfile, ${dockerfile}, doesn't exist" >&2
+        exit 1
+    fi
     echo "Building ${REGISTRY}/${image}:${TAG}${PLATFORM:+ for ${PLATFORM}}"
-    if [[ -n "${PLATFORM}" ]]; then
+    if [[ "${DRY_RUN}" == "true" ]]; then
+        relative="${context#"${ROOT_DIR}"}"
+        relative="${relative#/}"
+        echo "docker build -f ${dockerfile} ${build_args[*]+${build_args[*]} }-t ${REGISTRY}/${image}:${TAG} ${relative:-.}"
+    elif [[ -n "${PLATFORM}" ]]; then
         # A multi-platform image is pushed by the build, it can't be loaded into the local image store
         docker buildx build --platform "${PLATFORM}" --push -f "${ROOT_DIR}/${dockerfile}" ${build_args[@]+"${build_args[@]}"} \
             -t "${REGISTRY}/${image}:${TAG}" "${context}"
@@ -87,7 +109,7 @@ for image in "${images[@]}"; do
     fi
 done
 
-if [[ "${RESTART}" == "true" ]]; then
+if [[ "${RESTART}" == "true" && "${DRY_RUN}" != "true" ]]; then
     # Deletes the pods that use the built images, so they start with them, as they pull their images on every start.
     # Not kubectl rollout restart, Flux undoes its annotation, rolling them out again. voters-db isn't restarted, it
     # keeps its data, nor the loader Job
