@@ -1,5 +1,5 @@
-# The voters API and web UI, and the voters-debug pod, deployed to the EKS cluster as the voters app, see the
-# aws-eks-voters cluster repository's target-cluster/apps/inputs/apps.yaml. The database is RDS, created by the
+# The voters API and web UI, the election manager, the simulator, the MCP server and the voters-debug pod, deployed to
+# the EKS cluster as the voters app, see the aws-eks-voters cluster repository's target-cluster/apps/inputs/apps.yaml. The database is RDS, created by the
 # voters-db Terraform object, see infra/aws, at voters-db.<ingress domain>, and the data is loaded by bin/setup-aws.sh.
 # The voters-db secret's PGPASSWORD is the app's secret in apps.yaml. The voters-api image is on Docker Hub, the app's
 # config sets votersRegistry, see README.md
@@ -8,6 +8,7 @@ kind: Kustomization
 resources:
   - ../api
   - ../election-manager
+  - ../mcp
   - ../sim
   - ../../debug
 # Tracing and New Relic APM, off unless the app's config turns them on, see deploy/tracing

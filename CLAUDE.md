@@ -41,7 +41,7 @@ API runs on `http://localhost:8080`; Swagger UI at `/swagger-ui.html`, OpenAPI s
 ```bash
 cd go && go build ./... && go vet ./... && go test ./...   # tests need no database
 ```
-See `go/README.md`. `simulator/` is the simulator's React UI (`simulator/ui`, Vite, needs Node 22, or build it in `node:22-alpine`) and Spring Boot API (`simulator/api`, a module of the root pom). Images: `./bin/build-images.sh [--images ...] [--restart]`, the tag is `voters-api/pom.xml`'s version.
+See `go/README.md`. `cmd/voters-mcp` is a read-only MCP server over voters-api and sim-api (`internal/votersmcp`, the official MCP Go SDK, streamable HTTP on `/mcp`), which passes the caller's bearer token on and holds no credentials, `deploy/mcp`. `simulator/` is the simulator's React UI (`simulator/ui`, Vite, needs Node 22, or build it in `node:22-alpine`) and Spring Boot API (`simulator/api`, a module of the root pom). Images: `./bin/build-images.sh [--images ...] [--restart]`, the tag is `voters-api/pom.xml`'s version.
 
 ### Cloud environment (AWS, via tofu-controller on an EKS cluster)
 ```bash

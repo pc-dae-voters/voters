@@ -54,6 +54,7 @@ The API needs you to sign in. Citizens aged 18 or over sign in with their citize
 ```bash
 voters-cli login admin          # prompts for the password
 voters-cli whoami               # who you are, and what you can do with each resource
+voters-cli token                # print the saved token, e.g. for voters-mcp, see go/README.md
 voters-cli passwd               # change your password, signs out your other sessions
 voters-cli logout               # forget the saved token
 voters-cli logout --everywhere  # also revoke all your tokens, e.g. the web UI's
@@ -76,6 +77,7 @@ You only see, and can only change, the records you have access to. A citizen see
 | `login [username]` | Signs in and saves the token |
 | `logout [--everywhere]` | Forgets the saved token, `--everywhere` also revokes all your tokens |
 | `whoami` | Shows who you're signed in as and what you can do |
+| `token` | Prints the saved token, or `--token`'s, e.g. for voters-mcp's `Authorization` header, see [go/README.md](../go/README.md) |
 | `passwd` | Changes your password |
 | `access` | Lists the scopes and roles users can be given |
 | `grant <user id> <scope> <role> [--constituency id]` | Gives a user a role in a scope, nationally or in a constituency |

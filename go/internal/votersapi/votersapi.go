@@ -52,6 +52,12 @@ func Status(err error) int {
 	return 0
 }
 
+// Call calls the API as the token's user, decoding a 2xx response's body into out, unless out is nil. The token is sent
+// as a bearer token, none if it's empty. A response other than 2xx is a StatusError.
+func (c *Client) Call(ctx context.Context, method, path, token string, body, out any) error {
+	return c.do(ctx, method, path, token, body, out)
+}
+
 func (c *Client) do(ctx context.Context, method, path, token string, body, out any) error {
 	var r io.Reader
 	if body != nil {

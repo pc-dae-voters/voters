@@ -340,6 +340,13 @@ def cmd_logout(client, args):
     print(f"Signed out of {client.url}{' everywhere' if args.everywhere else ''}", file=sys.stderr)
 
 
+def cmd_token(client, args):
+    """Prints the token, e.g. for voters-mcp's Authorization header, see go/README.md."""
+    if not client.token:
+        raise ApiError(f"Not signed in to {client.url}, run: voters-cli login")
+    print(client.token)
+
+
 def cmd_whoami(client, args):
     me = client.request("GET", "auth/me")
     if args.output == "json":
@@ -467,6 +474,7 @@ def build_parser():
     p.set_defaults(func=cmd_logout)
 
     sub.add_parser("whoami", help="show who you are signed in as and what you can do").set_defaults(func=cmd_whoami)
+    sub.add_parser("token", help="print the saved token, e.g. for voters-mcp's Authorization header").set_defaults(func=cmd_token)
     sub.add_parser("passwd", help="change your password").set_defaults(func=cmd_passwd)
     sub.add_parser("access", help="list the scopes and roles users can be given").set_defaults(func=cmd_access)
 

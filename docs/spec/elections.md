@@ -533,7 +533,7 @@ A link in the main navigation, visible to every signed-in user.
 
 ## 12. Deployment
 
-- **Images:** `voters-api` (existing), `voters-election-manager`, `voters-sim-engine` (manager and worker) and `voters-sim-api`. All are multi-platform, for kind on Apple silicon and EKS, built by `bin/build-images.sh`.
+- **Images:** `voters-api` (existing), `voters-election-manager`, `voters-sim-engine` (manager and worker), `voters-sim-api` and `voters-mcp`, the read-only MCP server, issue #69. All are multi-platform, for kind on Apple silicon and EKS, built by `bin/build-images.sh`.
 - **Kustomize:** `deploy/election-manager` and `deploy/sim` are included by `deploy/kind` and `deploy/eks`, which patch the database host. The worker StatefulSet leaves out `replicas`, as the manager sets it.
 - **Ingress:** the existing Ingress gains `/simulator` and `/api/simulator` paths to `sim-api` (D14).
 - **Cluster repository:** `aws-eks-voters` gets the new image tags for kind and EKS, committed straight to `main`.

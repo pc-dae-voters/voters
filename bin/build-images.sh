@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 
-# Build the voters-api, voters-db, voters-loader, voters-election-manager, voters-sim-engine and voters-sim-api images and push them to the kind cluster's local registry, or another
+# Build the voters-api, voters-db, voters-loader, voters-election-manager, voters-sim-engine, voters-sim-api and voters-mcp
+# images and push them to the kind cluster's local registry, or another
 # registry, e.g. Docker Hub for the EKS cluster
-# Version: 1.3
+# Version: 1.5
 # Author: Paul Carlton (mailto:paul.carlton@dae.mn)
 
 set -euo pipefail
@@ -12,7 +13,7 @@ function usage() {
     echo "       [--restart] [--debug]" >&2
     echo "This script builds the voters-api image, the API and web UI, the voters-db image, PostgreSQL with the" >&2
     echo "voters schema, the voters-loader image, the loaders, which load the data mounted in its Job, and the election" >&2
-    echo "manager's and simulator's images, and pushes them to the kind cluster's local registry, see" >&2
+    echo "manager's, simulator's and MCP server's images, and pushes them to the kind cluster's local registry, see" >&2
     echo "deploy/kind/README.md. CD pushes them to Docker Hub, as this does for the EKS cluster's voters-api image:" >&2
     echo "  ${0} --registry docker.io/paulcarltondae --platform linux/amd64,linux/arm64 --images voters-api" >&2
     echo "  --tag <tag>             Image tag, default the voters-api version in voters-api/pom.xml" >&2
@@ -20,8 +21,10 @@ function usage() {
     echo "  --platform <platforms>  Comma separated platforms to build a multi-platform image for, e.g." >&2
     echo "                          linux/amd64,linux/arm64, default this machine's" >&2
     echo "  --images <images>       Comma separated images to build, default voters-api,voters-db,voters-loader," >&2
-    echo "                          voters-election-manager,voters-sim-engine,voters-sim-api" >&2
+    echo "                          voters-election-manager,voters-sim-engine,voters-sim-api,voters-mcp" >&2
     echo "  --restart              Delete the pods that use the built images, in the voters namespace, to use them" >&2
+    echo "  --dry-run              Check each image's Dockerfile and Go command exist, and print the docker commands" >&2
+    echo "                          instead of running them, see tests/bin/build-images-test.sh" >&2
     echo "  --debug                Enable debug mode (set -x)" >&2
     exit 1
 }
@@ -33,8 +36,9 @@ ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 TAG="$(sed -n '/<artifactId>voters-api<\/artifactId>/{n;s:.*<version>\(.*\)</version>.*:\1:p;}' "${ROOT_DIR}/voters-api/pom.xml")"
 REGISTRY="localhost:${KIND_REGISTRY_PORT:-5001}"
 PLATFORM=""
-IMAGES="voters-api,voters-db,voters-loader,voters-election-manager,voters-sim-engine,voters-sim-api"
+IMAGES="voters-api,voters-db,voters-loader,voters-election-manager,voters-sim-engine,voters-sim-api,voters-mcp"
 RESTART=false
+DRY_RUN=false
 NAMESPACE="voters"
 
 while [[ $# -gt 0 ]]; do
@@ -44,6 +48,7 @@ while [[ $# -gt 0 ]]; do
         --platform) PLATFORM="$2"; shift 2 ;;
         --images) IMAGES="$2"; shift 2 ;;
         --restart) RESTART=true; shift ;;
+        --dry-run) DRY_RUN=true; shift ;;
         --debug) set -x; shift ;;
         --help) usage ;;
         *) echo "Unknown argument: $1" >&2; usage ;;
@@ -58,7 +63,7 @@ fi
 IFS=, read -r -a images <<<"${IMAGES}"
 for image in "${images[@]}"; do
     case "${image}" in
-        voters-api|voters-db|voters-loader|voters-election-manager|voters-sim-engine|voters-sim-api) ;;
+        voters-api|voters-db|voters-loader|voters-election-manager|voters-sim-engine|voters-sim-api|voters-mcp) ;;
         *) echo "Unknown image ${image}" >&2; usage ;;
     esac
 done
@@ -68,15 +73,33 @@ for image in "${images[@]}"; do
     context="${ROOT_DIR}"
     case "${image}" in
         voters-api) dockerfile="voters-api/Dockerfile" ;;
-        voters-election-manager|voters-sim-engine)
+        # The Go images, each built from go/Dockerfile with its command, go/cmd/<command>
+        voters-election-manager|voters-sim-engine|voters-mcp)
+            case "${image}" in
+                voters-election-manager) command=election-manager ;;
+                voters-sim-engine) command=sim-engine ;;
+                voters-mcp) command=voters-mcp ;;
+            esac
+            if [[ ! -d "${ROOT_DIR}/go/cmd/${command}" ]]; then
+                echo "${image}'s command, go/cmd/${command}, doesn't exist" >&2
+                exit 1
+            fi
             dockerfile="go/Dockerfile"; context="${ROOT_DIR}/go"
-            build_args=(--build-arg "CMD=${image#voters-}" --build-arg "VERSION=${TAG}") ;;
+            build_args=(--build-arg "CMD=${command}" --build-arg "VERSION=${TAG}") ;;
         voters-sim-api) dockerfile="simulator/Dockerfile" ;;
         voters-db) dockerfile="db/Dockerfile" ;;
         voters-loader) dockerfile="db/loader.Dockerfile" ;;
     esac
+    if [[ ! -f "${ROOT_DIR}/${dockerfile}" ]]; then
+        echo "${image}'s Dockerfile, ${dockerfile}, doesn't exist" >&2
+        exit 1
+    fi
     echo "Building ${REGISTRY}/${image}:${TAG}${PLATFORM:+ for ${PLATFORM}}"
-    if [[ -n "${PLATFORM}" ]]; then
+    if [[ "${DRY_RUN}" == "true" ]]; then
+        relative="${context#"${ROOT_DIR}"}"
+        relative="${relative#/}"
+        echo "docker build -f ${dockerfile} ${build_args[*]+${build_args[*]} }-t ${REGISTRY}/${image}:${TAG} ${relative:-.}"
+    elif [[ -n "${PLATFORM}" ]]; then
         # A multi-platform image is pushed by the build, it can't be loaded into the local image store
         docker buildx build --platform "${PLATFORM}" --push -f "${ROOT_DIR}/${dockerfile}" ${build_args[@]+"${build_args[@]}"} \
             -t "${REGISTRY}/${image}:${TAG}" "${context}"
@@ -86,7 +109,7 @@ for image in "${images[@]}"; do
     fi
 done
 
-if [[ "${RESTART}" == "true" ]]; then
+if [[ "${RESTART}" == "true" && "${DRY_RUN}" != "true" ]]; then
     # Deletes the pods that use the built images, so they start with them, as they pull their images on every start.
     # Not kubectl rollout restart, Flux undoes its annotation, rolling them out again. voters-db isn't restarted, it
     # keeps its data, nor the loader Job
@@ -96,6 +119,7 @@ if [[ "${RESTART}" == "true" ]]; then
             voters-election-manager) apps=(election-manager) ;;
             voters-sim-engine) apps=(sim-manager sim-worker) ;;
             voters-sim-api) apps=(sim-api) ;;
+            voters-mcp) apps=(voters-mcp) ;;
             *) apps=() ;;
         esac
         for app in ${apps[@]+"${apps[@]}"}; do

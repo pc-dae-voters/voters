@@ -16,6 +16,9 @@
         <jacoco.version>0.8.12</jacoco.version>
         <!-- JDBC spans, the 1.1 releases are for Spring Boot 3.4 -->
         <datasource-micrometer.version>1.1.2</datasource-micrometer.version>
+        <!-- The OpenAPI spec and Swagger UI of voters-api and sim-api. 2.8.8 is the last release for Spring Boot 3.4:
+             2.6.0 fails on Spring Framework 6.2, /v3/api-docs throws NoSuchMethodError, and 2.8.9 is for Boot 3.5 -->
+        <springdoc.version>2.8.8</springdoc.version>
         <!-- The New Relic Java agent in the voters-api and voters-sim-api images, see newrelic/newrelic.yml -->
         <newrelic.version>9.6.0</newrelic.version>
         <maven.compiler.source>21</maven.compiler.source>

@@ -6,7 +6,7 @@
 # the change touches what goes into any image, so it needs a new version, see bin/ci-version-check.sh) and images (a
 # comma separated list of the images to build, e.g. voters-api,voters-sim-api, empty if none).
 # Usage: bin/ci-changes.sh <base commit> [<head commit>]
-# Version: 1.4
+# Version: 1.5
 
 set -euo pipefail
 
@@ -55,14 +55,14 @@ changed_images=()
 if [[ "$(changed '^(pom\.xml|voters-api/|simulator/api/pom\.xml|newrelic/)')" == "true" ]]; then changed_images+=(voters-api); fi
 if [[ "$(changed '^(db/.*\.sql|db/Dockerfile|db/docker-init\.sh|bin/create-tables\.sh)')" == "true" ]]; then changed_images+=(voters-db); fi
 if [[ "$(changed '^(db/.*\.(py|sql|txt)|db/loader\.Dockerfile|bin/(load-data|kind-load-data|make-data-subset|upgrade-db|load-elections)\.sh)$')" == "true" ]]; then changed_images+=(voters-loader); fi
-if [[ "${go}" == "true" ]]; then changed_images+=(voters-election-manager voters-sim-engine); fi
+if [[ "${go}" == "true" ]]; then changed_images+=(voters-election-manager voters-sim-engine voters-mcp); fi
 if [[ "$(changed '^(pom\.xml|simulator/|voters-api/pom\.xml|voters-api/src/main/resources/static/|newrelic/)')" == "true" ]]; then changed_images+=(voters-sim-api); fi
 
 image_files=false
 if [[ ${#changed_images[@]} -gt 0 ]]; then image_files=true; fi
 
 if [[ "${version_changed}" == "true" ]]; then
-    images=(voters-api voters-db voters-loader voters-election-manager voters-sim-engine voters-sim-api)
+    images=(voters-api voters-db voters-loader voters-election-manager voters-sim-engine voters-sim-api voters-mcp)
 else
     images=("${changed_images[@]}")
 fi
