@@ -25,37 +25,65 @@ final class AggregateQueries {
     // Each voter registration's constituency, computed once and materialised, as the people CTE looks registrations
     // up three times, for the citizen and each parent. Joining the address_constituencies view three times makes the
     // planner cost its postcode subquery for every row and pick plans that take minutes on a million citizens
+    // And each removed registration's constituency, the last one the citizen was removed from, as the voters table no
+    // longer has it, so a citizen removed since :asOf is counted where they were registered when removed
     private static final String REGISTRATIONS = """
             registrations AS MATERIALIZED (
                 SELECT v.id, v.citizen_id, v.open_register, v.registration_date, ac.constituency_id
                 FROM voters v
                 LEFT JOIN address_constituencies ac ON ac.address_id = v.address_id
+            ),
+            removals AS MATERIALIZED (
+                SELECT DISTINCT ON (citizen_id) citizen_id, from_constituency_id
+                FROM voter_events WHERE event = 'REMOVED'
+                ORDER BY citizen_id, id DESC
             )""";
 
     // Each citizen's domicile, see the class comment, with what the counts are grouped and filtered by. Their birth
-    // date and parents are from their birth record, the earliest if there are more, as the Citizen entity's birthDate
+    // date and parents are from their birth record, the earliest if there are more, as the Citizen entity's birthDate.
+    // Whether they were registered on :asOf: a citizen who was never removed from the register was registered if they
+    // have a registration now, dated or with a REGISTERED event by then. A citizen who was removed, and maybe registered
+    // again, was registered if their last REGISTERED or REMOVED event by then, in the order they happened, is a
+    // registration. A citizen registered on :asOf without a registration now was removed since, and is counted in the
+    // constituency they were removed from. The domicile of everyone else is the same as Domicile.citizenIn's
     private static final String PEOPLE = """
             %s AS (
-                SELECT c.id, c.gender, c.status_id, c.died, b.born, v.id AS voter_id, v.open_register,
-                       v.id IS NOT NULL AND (v.registration_date <= :asOf OR EXISTS (
-                           SELECT 1 FROM voter_events e
-                           WHERE e.citizen_id = c.id AND e.event = 'REGISTERED' AND e.event_date <= :asOf)) AS registered,
-                       CASE WHEN v.id IS NOT NULL THEN v.constituency_id
-                            ELSE COALESCE(m.constituency_id, f.constituency_id) END AS constituency_id
-                FROM citizen c
-                LEFT JOIN LATERAL (SELECT min(date) AS born, min(mother_id) AS mother_id, min(father_id) AS father_id
-                                   FROM births WHERE citizen_id = c.id) b ON TRUE
-                LEFT JOIN registrations v ON v.citizen_id = c.id
-                LEFT JOIN registrations m ON m.citizen_id = b.mother_id
-                LEFT JOIN registrations f ON f.citizen_id = b.father_id
-                WHERE %s
+                SELECT p0.*,
+                       CASE WHEN p0.voter_id IS NOT NULL THEN p0.voter_constituency_id
+                            WHEN p0.registered THEN p0.removed_constituency_id
+                            ELSE p0.parent_constituency_id END AS constituency_id
+                FROM (
+                    SELECT c.id, c.gender, c.status_id, c.died, b.born, v.id AS voter_id, v.open_register,
+                           CASE WHEN r.citizen_id IS NULL THEN
+                                    v.id IS NOT NULL AND (v.registration_date <= :asOf OR EXISTS (
+                                        SELECT 1 FROM voter_events e
+                                        WHERE e.citizen_id = c.id AND e.event = 'REGISTERED' AND e.event_date <= :asOf))
+                                ELSE COALESCE((
+                                    SELECT e.event = 'REGISTERED' FROM voter_events e
+                                    WHERE e.citizen_id = c.id AND e.event IN ('REGISTERED', 'REMOVED')
+                                      AND e.event_date <= :asOf
+                                    ORDER BY e.id DESC LIMIT 1), FALSE) END AS registered,
+                           v.constituency_id AS voter_constituency_id,
+                           r.from_constituency_id AS removed_constituency_id,
+                           COALESCE(m.constituency_id, f.constituency_id) AS parent_constituency_id
+                    FROM citizen c
+                    LEFT JOIN LATERAL (SELECT min(date) AS born, min(mother_id) AS mother_id, min(father_id) AS father_id
+                                       FROM births WHERE citizen_id = c.id) b ON TRUE
+                    LEFT JOIN registrations v ON v.citizen_id = c.id
+                    LEFT JOIN removals r ON r.citizen_id = c.id
+                    LEFT JOIN registrations m ON m.citizen_id = b.mother_id
+                    LEFT JOIN registrations f ON f.citizen_id = b.father_id
+                    WHERE %s
+                ) p0
             )""";
 
-    // The citizens who may be domiciled in the :narrow constituencies, registered there or with a parent registered
-    // there, so a query for a few constituencies, e.g. a constituency officer's, looks them up by index rather than
-    // working out every citizen's domicile. The domicile is still checked, this is a superset
+    // The citizens who may be domiciled in the :narrow constituencies, registered or removed there or with a parent
+    // registered there, so a query for a few constituencies, e.g. a constituency officer's, looks them up by index
+    // rather than working out every citizen's domicile. The domicile is still checked, this is a superset
     private static final String NARROW = """
             c.id IN (SELECT citizen_id FROM registrations WHERE constituency_id IN (:narrow)
+                     UNION ALL
+                     SELECT citizen_id FROM removals WHERE from_constituency_id IN (:narrow)
                      UNION ALL
                      SELECT b2.citizen_id FROM births b2 JOIN registrations r2 ON r2.citizen_id = b2.mother_id
                      WHERE r2.constituency_id IN (:narrow)
@@ -142,7 +170,8 @@ final class AggregateQueries {
     private static List<String> peopleWhere(boolean voters, List<Integer> narrow, MapSqlParameterSource params) {
         List<String> where = new ArrayList<>();
         if (voters) {
-            where.add("v.id IS NOT NULL");
+            // Registered now, or removed since :asOf
+            where.add("(v.id IS NOT NULL OR r.citizen_id IS NOT NULL)");
         }
         if (narrow != null) {
             params.addValue("narrow", narrow.isEmpty() ? List.of(-1) : List.copyOf(narrow));
@@ -229,7 +258,7 @@ final class AggregateQueries {
                     + citizenAccess.on("constituency_id"));
         }
         if (voterAccess != null) {
-            parts.add("SELECT constituency_id, 'voterDeaths' FROM changed WHERE voter_id IS NOT NULL "
+            parts.add("SELECT constituency_id, 'voterDeaths' FROM changed WHERE registered "
                     + "AND died BETWEEN :from AND :to AND " + voterAccess.on("constituency_id"));
             parts.add("SELECT e.to_constituency_id, 'registrations' FROM voter_events e WHERE e.event = 'REGISTERED' "
                     + "AND e.event_date BETWEEN :from AND :to AND " + voterAccess.on("e.to_constituency_id"));

@@ -71,14 +71,20 @@ The `voters` table only holds each registration's current address, and a move ov
 
 ## Past dates
 
-`asOf` uses birth and death dates, and registration dates, the earliest `REGISTERED` event or the registration's `registration_date`. It uses each person's current address, so on a past date, someone who has moved since is counted where they live now. Use `changes` for the moves.
+`asOf` uses birth and death dates, and the register's history in `voter_events`:
+
+- A citizen who has never been removed from the register was registered on `asOf` if they have a registration now whose `registration_date`, or earliest `REGISTERED` event, is by then.
+- A citizen who has been removed, and maybe registered again, was registered on `asOf` if their last `REGISTERED` or `REMOVED` event dated by then, in the order they happened, is a registration. So a voter removed since `asOf` is still counted on `asOf`, in the constituency they were removed from, as `VOTER_STATUS` `EDITED_REGISTER`, as the register doesn't keep whether a removed voter was on the open register.
+- A registration made again with a `registration_date` before its removal, e.g. a loader's, counts from that date, so between the removal and the new registration the voter is counted as registered.
+
+It uses each registered person's current address, or a removed voter's last, so on a past date, someone who has moved since is counted where they live now. Use `changes` for the moves. `changes`' voters' deaths count the citizens who died in the period and were registered on `to`, including those removed since.
 
 ## Limits and performance
 
 - A count can be grouped by at most two groups, and a grouping that could give more than 2000 rows is refused, 400 Bad Request, before it runs: `CONSTITUENCY` can only be grouped with `SEX` or `VOTER_STATUS`, unless `constituencyId` is given. Each group's maximum is in `StatisticsGroup`.
 - A query that runs longer than `voters.statistics.timeout`, `VOTERS_STATISTICS_TIMEOUT`, 30 seconds by default, is cancelled, 503 Service Unavailable.
 - Each query runs with JIT off, as compiling it takes longer than it saves, and `work_mem` at `voters.statistics.work-mem`, `VOTERS_STATISTICS_WORK_MEM`, 32MB by default, for that transaction only.
-- Each voter registration's constituency is worked out once, in a materialised CTE. When the result can only have a few constituencies, the `constituencyId` or `nation` filter's, or those of a caller without national access, the citizens registered there or with a parent registered there are found first, by index, `idx_births_mother_id`, `idx_births_father_id` and the primary keys. Births and deaths between two dates use `idx_births_date` and `idx_citizen_died`, and events `idx_voter_events_date`.
+- Each voter registration's constituency is worked out once, in a materialised CTE. When the result can only have a few constituencies, the `constituencyId` or `nation` filter's, or those of a caller without national access, the citizens registered or removed there or with a parent registered there are found first, by index, `idx_births_mother_id`, `idx_births_father_id` and the primary keys. Births and deaths between two dates use `idx_births_date` and `idx_citizen_died`, and events `idx_voter_events_date`.
 - On a local PostgreSQL 14 with 1 million citizens, 750,000 registrations and 650 constituencies, through the API: national counts took about 5 seconds, a single constituency's about 1 to 2 seconds, and `changes` about 2 to 3 seconds. A national count reads every citizen, so it grows with the population.
 
 ## Metrics and spans
@@ -99,7 +105,7 @@ Each query is a Micrometer observation, `voters.statistics`, tagged with its kin
 | Classification | Internal |
 | Intended Audience and Distribution Scope | Developers and operators of the voters project, internal |
 | Personal Data | No. The dataset is synthetic, and the endpoints only return counts. The metrics and spans have no citizen's, user's or constituency's id |
-| Known Limitations | The timings are from a local PostgreSQL 14 with generated data, not the RDS database or the loaded dataset, whose size and `work_mem` differ. Moves before the upgrade that adds `voter_events` aren't known. Past dates use current addresses. Not yet run on a cluster |
+| Known Limitations | The timings are from a local PostgreSQL 14 with generated data, not the RDS database or the loaded dataset, whose size and `work_mem` differ. Moves before the upgrade that adds `voter_events` aren't known. Past dates use current addresses, or a removed voter's last, and count a removed voter as on the edited register. Not yet run on a cluster |
 
 | Ref | Title | Type | Author/Source | Date | Classification | How Used |
 |---|---|---|---|---|---|---|

@@ -38,7 +38,7 @@ class AggregateQueriesTest {
     void votersAreTheRegisteredCitizens() {
         String sql = AggregateQueries.count(true, List.of(StatisticsGroup.VOTER_STATUS), StatisticsFilter.NONE,
                 "TRUE", null, params);
-        assertThat(sql).contains("WHERE v.id IS NOT NULL", "AND p.registered", "AS \"voterStatus\"");
+        assertThat(sql).contains("WHERE (v.id IS NOT NULL OR r.citizen_id IS NOT NULL)", "AND p.registered", "AS \"voterStatus\"");
     }
 
     @Test

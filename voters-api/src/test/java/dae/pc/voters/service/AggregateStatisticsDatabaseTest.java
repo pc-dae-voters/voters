@@ -55,6 +55,7 @@ import static org.mockito.Mockito.when;
  * 6   M   2000-01-01  none                       no                     no parents
  * 7   F   1980-01-01  Beta, then Alpha           2026-06-01, open       moved 2026-11-01, status F
  * 8   M   2026-09-01  Alpha, mother 7's          no                     born in the period
+ * 9   F   1960-01-01  none, Beta until removed   2005-01-01, edited     registration removed 2025-06-01
  * </pre>
  */
 class AggregateStatisticsDatabaseTest {
@@ -85,17 +86,24 @@ class AggregateStatisticsDatabaseTest {
                     (10, '1 Alpha Road', 'A1 1AA', 1), (20, '2 Beta Road', 'B1 1AA', 2), (30, '3 Gamma Road', 'G1 1AA', NULL);
                 INSERT INTO citizen (id, status_id, gender, died) VALUES
                     (1, 2, 'M', NULL), (2, 2, 'F', NULL), (3, 2, 'F', NULL), (4, 2, 'M', NULL),
-                    (5, 2, 'F', '2020-05-01'), (6, 2, 'M', NULL), (7, 4, 'F', NULL), (8, 2, 'M', NULL);
+                    (5, 2, 'F', '2020-05-01'), (6, 2, 'M', NULL), (7, 4, 'F', NULL), (8, 2, 'M', NULL),
+                    (9, 2, 'F', NULL);
                 INSERT INTO births (citizen_id, date, gender, mother_id, father_id) VALUES
                     (1, '1950-01-01', 'M', NULL, NULL), (2, '1990-06-01', 'F', NULL, NULL),
                     (3, '1955-03-01', 'F', NULL, NULL), (4, '2015-05-01', 'M', 2, 1),
                     (5, '1940-01-01', 'F', NULL, NULL), (6, '2000-01-01', 'M', NULL, NULL),
-                    (7, '1980-01-01', 'F', NULL, NULL), (8, '2026-09-01', 'M', 7, NULL);
+                    (7, '1980-01-01', 'F', NULL, NULL), (8, '2026-09-01', 'M', 7, NULL),
+                    (9, '1960-01-01', 'F', NULL, NULL);
                 INSERT INTO voters (citizen_id, address_id, open_register, registration_date) VALUES
                     (1, 10, TRUE, '2000-01-01'), (2, 20, FALSE, '2010-01-01'), (3, 30, TRUE, '2000-01-01'),
                     (5, 10, TRUE, '2000-01-01'), (7, 20, TRUE, '2026-06-01');
                 -- The simulator's move, which sets the registration date to the day of the move
                 UPDATE voters SET address_id = 10, registration_date = '2026-11-01' WHERE citizen_id = 7;
+                -- 9 registered in 2005 and removed in 2025, so she is only counted as a voter before then
+                INSERT INTO voters (citizen_id, address_id, open_register, registration_date) VALUES
+                    (9, 20, FALSE, '2005-01-01');
+                UPDATE sim_clock SET anchor_sim = '2025-06-01 12:00';
+                DELETE FROM voters WHERE citizen_id = 9;
                 -- A change that isn't a move isn't recorded
                 UPDATE voters SET open_register = TRUE WHERE citizen_id = 2;
                 UPDATE voters SET open_register = FALSE WHERE citizen_id = 2;
@@ -175,11 +183,12 @@ class AggregateStatisticsDatabaseTest {
     @Test
     void citizensAliveByConstituency() {
         AggregateDto dto = service.count(false, List.of(StatisticsGroup.CONSTITUENCY), null, StatisticsFilter.NONE);
-        // 5 has died, 6 is in no constituency, 4 is in his mother's, 8 in his mother's since she moved
+        // 5 has died, 6 is in no constituency, nor is 9, who isn't registered now, 4 is in his mother's, 8 in his
+        // mother's since she moved
         assertThat(byGroup(dto, "constituencyId")).containsExactly(Map.entry(1, 3L), Map.entry(2, 2L),
-                Map.entry(3, 1L), new java.util.AbstractMap.SimpleEntry<>(null, 1L));
+                Map.entry(3, 1L), new java.util.AbstractMap.SimpleEntry<>(null, 2L));
         assertThat(dto.rows().getFirst().group()).containsEntry("constituency", "Alpha");
-        assertThat(dto.total()).isEqualTo(7);
+        assertThat(dto.total()).isEqualTo(8);
         assertThat(dto.asOf()).isEqualTo(TODAY);
     }
 
@@ -204,18 +213,59 @@ class AggregateStatisticsDatabaseTest {
         AggregateDto dto = service.count(false, List.of(StatisticsGroup.VOTER_STATUS, StatisticsGroup.SEX), null,
                 StatisticsFilter.NONE);
         assertThat(dto.rows()).extracting(r -> r.group().get("voterStatus") + " " + r.group().get("sex") + " " + r.count())
-                .containsExactly("EDITED_REGISTER F 1", "NOT_REGISTERED M 3", "OPEN_REGISTER F 2", "OPEN_REGISTER M 1");
+                .containsExactly("EDITED_REGISTER F 1", "NOT_REGISTERED F 1", "NOT_REGISTERED M 3", "OPEN_REGISTER F 2",
+                        "OPEN_REGISTER M 1");
     }
 
     @Test
     void countsOnAPastDate() {
-        // On 1 January 2020 5 was alive, 4 was born, 7 and 8 weren't registered or born, and 7's first registration,
-        // before her move, was later
+        // On 1 January 2020 5 was alive, 4 was born, 9 was registered, 7 and 8 weren't registered or born, and 7's
+        // first registration, before her move, was later
         AggregateDto dto = service.count(true, List.of(), LocalDate.of(2020, 1, 1), StatisticsFilter.NONE);
-        assertThat(dto.total()).isEqualTo(4);
+        assertThat(dto.total()).isEqualTo(5);
         AggregateDto citizens = service.count(false, List.of(StatisticsGroup.AGE_BAND), LocalDate.of(2020, 1, 1),
                 new StatisticsFilter(null, null, null, 17, null, null, null));
         assertThat(byGroup(citizens, "ageBand")).containsExactly(Map.entry("0-17", 1L));
+    }
+
+    @Test
+    void aVoterRemovedSinceIsCountedOnAPastDateWhereTheyWereRemovedFrom() {
+        // 9 was registered in Beta until her removal on 1 June 2025, when 1, 2 and 3 were registered too
+        AggregateDto before = service.count(true, List.of(StatisticsGroup.CONSTITUENCY), LocalDate.of(2020, 1, 1),
+                StatisticsFilter.NONE);
+        assertThat(byGroup(before, "constituencyId")).containsExactly(Map.entry(1, 2L), Map.entry(2, 2L),
+                Map.entry(3, 1L));
+        assertThat(service.count(true, List.of(), LocalDate.of(2025, 5, 31), StatisticsFilter.NONE).total())
+                .isEqualTo(4);
+        // Removed on the day
+        assertThat(service.count(true, List.of(), LocalDate.of(2025, 6, 1), StatisticsFilter.NONE).total())
+                .isEqualTo(3);
+        // The register doesn't keep whether a removed voter was on the open register, so she is on the edited one
+        AggregateDto status = service.count(false, List.of(StatisticsGroup.VOTER_STATUS), LocalDate.of(2020, 1, 1),
+                new StatisticsFilter(2, null, null, null, "F", null, null));
+        assertThat(byGroup(status, "voterStatus")).containsExactly(Map.entry("EDITED_REGISTER", 2L));
+        // Not registered now, so in no constituency, as she has no parents
+        AggregateDto now = service.count(false, List.of(StatisticsGroup.VOTER_STATUS), null,
+                new StatisticsFilter(null, null, 60, 70, "F", null, null));
+        assertThat(byGroup(now, "voterStatus")).containsExactly(Map.entry("NOT_REGISTERED", 1L));
+    }
+
+    @Test
+    void aConstituencyOfficerCountsTheVotersRemovedFromTheirConstituencySinceAPastDate() {
+        access(Access.only(Set.of(2)));
+        // 2 and 9, found by their removal's constituency
+        assertThat(service.count(true, List.of(), LocalDate.of(2020, 1, 1), StatisticsFilter.NONE).total())
+                .isEqualTo(2);
+        assertThat(service.count(true, List.of(), null, StatisticsFilter.NONE).total()).isEqualTo(1);
+    }
+
+    @Test
+    void aRegistrationMadeAgainWithAnEarlierDateCountsFromThatDate() {
+        // 3 was removed on 15 December 2026 and registered again on 1 January 2027 with her first registration's
+        // date, so she is counted in between, see docs/spec/aggregates.md's Past dates
+        AggregateDto dto = service.count(true, List.of(), LocalDate.of(2026, 12, 20),
+                new StatisticsFilter(3, null, null, null, null, null, null));
+        assertThat(dto.total()).isEqualTo(1);
     }
 
     @Test
@@ -241,7 +291,7 @@ class AggregateStatisticsDatabaseTest {
         access(Access.allExcept(Set.of(1)));
         AggregateDto dto = service.count(false, List.of(StatisticsGroup.CONSTITUENCY), null, StatisticsFilter.NONE);
         assertThat(byGroup(dto, "constituencyId")).containsOnlyKeys(2, 3, null);
-        assertThat(dto.total()).isEqualTo(4);
+        assertThat(dto.total()).isEqualTo(5);
     }
 
     @Test
