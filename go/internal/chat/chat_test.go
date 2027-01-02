@@ -185,11 +185,26 @@ func TestParse(t *testing.T) {
 {"type":"system","subtype":"api_retry","attempt":2,"error_status":529,"error":"server_error"}
 {"type":"system","subtype":"api_retry","attempt":3,"error_status":529,"error":"server_error"}`,
 			want: Result{Error: "server_error"}, stopped: true},
+		{name: "stopped before the result, charged from the stream events", output: `{"type":"stream_event","event":{"type":"message_start","message":{"usage":{"input_tokens":100,"output_tokens":1,"cache_read_input_tokens":10}}}}
+{"type":"stream_event","event":{"type":"message_delta","usage":{"output_tokens":20}}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","name":"mcp__voters__statistics"}]}}
+{"type":"stream_event","event":{"type":"message_start","message":{"usage":{"input_tokens":150,"output_tokens":1,"cache_creation_input_tokens":5}}}}
+{"type":"stream_event","event":{"type":"message_delta","usage":{"output_tokens":7}}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","name":"mcp__voters__parliament"}]}}
+{"type":"result","is_error":false,"result":"never read","usage":{"input_tokens":1}}`,
+			want: Result{ToolCalls: 2, Usage: Usage{Input: 250, Output: 27, CacheRead: 10, CacheCreation: 5}}, stopped: true},
 		{name: "denied tools", output: `{"type":"result","is_error":false,"result":"ok","permission_denials":[{"tool_name":"Bash"}],"usage":{}}`,
 			want: Result{Denied: 1, Text: "ok"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, stopped := parse(strings.NewReader(tc.output), func(Event) bool { return true })
+			// Stops at the second tool call, as at a tool call limit of 1
+			tools := 0
+			got, stopped := parse(strings.NewReader(tc.output), func(e Event) bool {
+				if e.Tool != "" {
+					tools++
+				}
+				return tools < 2
+			})
 			if got != tc.want || stopped != tc.stopped {
 				t.Errorf("got %+v, stopped %v, want %+v, %v", got, stopped, tc.want, tc.stopped)
 			}
@@ -465,6 +480,36 @@ func TestAskRefusesOneAtATimeWhenBusy(t *testing.T) {
 	close(f.runner.block)
 	if r := <-done; r.last().event != "done" {
 		t.Errorf("the first question: %v", r.events)
+	}
+}
+
+func TestABusyRefusalDoesNotUseTheUsersQuestions(t *testing.T) {
+	f := newServiceFixture(t)
+	f.service.running = make(chan struct{}, 1)
+	f.service.running <- struct{}{}
+	for range 5 {
+		if r := f.ask(t, "user-token", Question{Question: "q"}); r.status != http.StatusTooManyRequests || r.body["reason"] != "busy" {
+			t.Fatalf("while busy: %d %v", r.status, r.body)
+		}
+	}
+	<-f.service.running
+	for i := range f.service.Limits.PerUserPerHour {
+		if r := f.ask(t, "user-token", Question{Question: "q"}); r.status != http.StatusOK {
+			t.Errorf("question %d after the busy refusals: %d %v", i+1, r.status, r.body)
+		}
+	}
+}
+
+func TestAStoppedRunIsChargedToTheDailyTokens(t *testing.T) {
+	f := newServiceFixture(t)
+	f.runner.events = []Event{{Tool: "statistics"}, {Tool: "parliament"}, {Tool: "elections"}}
+	f.runner.result = Result{Usage: Usage{Input: 300, Output: 30}}
+	f.ask(t, "user-token", Question{Question: "q"})
+	if f.service.budget.used != 330 {
+		t.Errorf("the day's tokens are %d, want the stopped run's 330", f.service.budget.used)
+	}
+	if got := testutil.ToFloat64(f.service.Metrics.Tokens.WithLabelValues("claude-haiku-5-5", "tool_limit")); got != 330 {
+		t.Errorf("tokens_total{outcome=tool_limit} %v", got)
 	}
 }
 

@@ -308,6 +308,10 @@ func TestClaudeCodeStopsAtTheToolCallLimit(t *testing.T) {
 	if last := events[len(events)-1]; last.event != "error" || last.data["reason"] != "tool_limit" {
 		t.Errorf("the last event is %v, want the tool_limit error", last)
 	}
+	// Stopped before its result, the run is still charged, from its requests' stream events
+	if f.service.budget.used == 0 {
+		t.Error("the stopped run's tokens weren't added to the day's")
+	}
 }
 
 func TestClaudeCodeReportsAnAuthenticationFailureAsUnavailable(t *testing.T) {

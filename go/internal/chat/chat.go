@@ -312,13 +312,7 @@ func (s *Service) ask(w http.ResponseWriter, r *http.Request) {
 		problem(w, r, http.StatusForbidden, "forbidden", "You don't have access to the chat")
 		return
 	}
-	if ok, wait := s.rate.allow(user.Username); !ok {
-		s.count("rate_limited", started)
-		w.Header().Set("Retry-After", fmt.Sprint(int(wait.Seconds())+1))
-		problem(w, r, http.StatusTooManyRequests, "rate_limited",
-			fmt.Sprintf("You've asked %d questions in the last hour, try again in %d minutes", s.Limits.PerUserPerHour, int(wait.Minutes())+1))
-		return
-	}
+	// A free slot first, so a question refused as busy doesn't count against the user's questions an hour
 	select {
 	case s.running <- struct{}{}:
 		defer func() { <-s.running }()
@@ -326,6 +320,13 @@ func (s *Service) ask(w http.ResponseWriter, r *http.Request) {
 		s.count("busy", started)
 		w.Header().Set("Retry-After", "10")
 		problem(w, r, http.StatusTooManyRequests, "busy", "The chat is answering other questions, try again in a moment")
+		return
+	}
+	if ok, wait := s.rate.allow(user.Username); !ok {
+		s.count("rate_limited", started)
+		w.Header().Set("Retry-After", fmt.Sprint(int(wait.Seconds())+1))
+		problem(w, r, http.StatusTooManyRequests, "rate_limited",
+			fmt.Sprintf("You've asked %d questions in the last hour, try again in %d minutes", s.Limits.PerUserPerHour, int(wait.Minutes())+1))
 		return
 	}
 	s.answer(w, r, token, q, started)

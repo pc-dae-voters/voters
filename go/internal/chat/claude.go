@@ -205,6 +205,11 @@ type message struct {
 			Type string `json:"type"`
 			Text string `json:"text"`
 		} `json:"delta"`
+		// message_start's message has the request's input tokens, message_delta's usage its output tokens so far
+		Message *struct {
+			Usage *apiUsage `json:"usage"`
+		} `json:"message"`
+		Usage *apiUsage `json:"usage"`
 	} `json:"event"`
 	Message *struct {
 		StopReason string `json:"stop_reason"`
@@ -218,17 +223,46 @@ type message struct {
 	Error    string `json:"error"`
 	APIError any    `json:"api_error"`
 	// The result's
-	IsError           bool   `json:"is_error"`
-	Result            string `json:"result"`
-	StopReason        string `json:"stop_reason"`
-	TerminalReason    string `json:"terminal_reason"`
-	PermissionDenials []any  `json:"permission_denials"`
-	Usage             *struct {
-		Input         int64 `json:"input_tokens"`
-		Output        int64 `json:"output_tokens"`
-		CacheRead     int64 `json:"cache_read_input_tokens"`
-		CacheCreation int64 `json:"cache_creation_input_tokens"`
-	} `json:"usage"`
+	IsError           bool      `json:"is_error"`
+	Result            string    `json:"result"`
+	StopReason        string    `json:"stop_reason"`
+	TerminalReason    string    `json:"terminal_reason"`
+	PermissionDenials []any     `json:"permission_denials"`
+	Usage             *apiUsage `json:"usage"`
+}
+
+// apiUsage is the API's and Claude Code's token counts.
+type apiUsage struct {
+	Input         int64 `json:"input_tokens"`
+	Output        int64 `json:"output_tokens"`
+	CacheRead     int64 `json:"cache_read_input_tokens"`
+	CacheCreation int64 `json:"cache_creation_input_tokens"`
+}
+
+// streamUsage adds up the tokens of a run's requests from their stream events as they come, so a run that is stopped
+// before its result, which has the total, is still charged: each message_start's input tokens, and the output tokens
+// of its last message_delta, which counts them so far.
+type streamUsage struct {
+	done    Usage
+	pending int64
+}
+
+func (u *streamUsage) start(a *apiUsage) {
+	u.done.Output += u.pending
+	u.done.Input += a.Input
+	u.done.CacheRead += a.CacheRead
+	u.done.CacheCreation += a.CacheCreation
+	u.pending = a.Output
+}
+
+func (u *streamUsage) delta(a *apiUsage) {
+	u.pending = max(u.pending, a.Output)
+}
+
+func (u *streamUsage) total() Usage {
+	t := u.done
+	t.Output += u.pending
+	return t
 }
 
 // maxRetries is how many times Claude Code may retry a request that failed for another reason, e.g. the API was
@@ -252,6 +286,14 @@ func parse(r io.Reader, each func(Event) bool) (res Result, stopped bool) {
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 64*1024), 8*1024*1024)
 	streamed := false
+	var usage streamUsage
+	// The result's usage is the total, without it, e.g. when the run is stopped, the stream events' sum
+	haveResult := false
+	defer func() {
+		if !haveResult {
+			res.Usage = usage.total()
+		}
+	}()
 	for scanner.Scan() {
 		var m message
 		if json.Unmarshal(scanner.Bytes(), &m) != nil {
@@ -271,6 +313,12 @@ func parse(r io.Reader, each func(Event) bool) (res Result, stopped bool) {
 				}
 			}
 		case "stream_event":
+			if m.Event != nil && m.Event.Type == "message_start" && m.Event.Message != nil && m.Event.Message.Usage != nil {
+				usage.start(m.Event.Message.Usage)
+			}
+			if m.Event != nil && m.Event.Type == "message_delta" && m.Event.Usage != nil {
+				usage.delta(m.Event.Usage)
+			}
 			if m.Event != nil && m.Event.Type == "content_block_delta" && m.Event.Delta != nil && m.Event.Delta.Type == "text_delta" && m.Event.Delta.Text != "" {
 				streamed = true
 				if !each(Event{Text: m.Event.Delta.Text}) {
@@ -303,6 +351,7 @@ func parse(r io.Reader, each func(Event) bool) (res Result, stopped bool) {
 			}
 		case "result":
 			if m.Usage != nil {
+				haveResult = true
 				res.Usage = Usage{Input: m.Usage.Input, Output: m.Usage.Output, CacheRead: m.Usage.CacheRead, CacheCreation: m.Usage.CacheCreation}
 			}
 			res.Denied = len(m.PermissionDenials)
