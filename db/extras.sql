@@ -69,6 +69,48 @@ SELECT v.id AS voter_id, v.citizen_id, v.address_id, ac.constituency_id, v.regis
 FROM voters v
 JOIN address_constituencies ac ON ac.address_id = v.address_id;
 
+-- The voter register's history, see voter-events.sql: a row for each registration, move to another address and
+-- removal, whoever makes it. A move's date is its new registration date, as the simulator sets it to the day of the
+-- move, or else the virtual date
+CREATE OR REPLACE FUNCTION record_voter_event() RETURNS TRIGGER AS $$
+DECLARE
+    from_id INTEGER;
+    to_id INTEGER;
+BEGIN
+    IF TG_OP = 'UPDATE' AND OLD.address_id IS NOT DISTINCT FROM NEW.address_id THEN
+        RETURN NULL;
+    END IF;
+    IF TG_OP IN ('UPDATE', 'DELETE') THEN
+        SELECT constituency_id INTO from_id FROM address_constituencies WHERE address_id = OLD.address_id;
+    END IF;
+    IF TG_OP IN ('INSERT', 'UPDATE') THEN
+        SELECT constituency_id INTO to_id FROM address_constituencies WHERE address_id = NEW.address_id;
+    END IF;
+    IF TG_OP = 'INSERT' THEN
+        INSERT INTO voter_events (citizen_id, event_date, event, to_constituency_id)
+        VALUES (NEW.citizen_id, COALESCE(NEW.registration_date, sim_today()), 'REGISTERED', to_id);
+    ELSIF TG_OP = 'UPDATE' THEN
+        INSERT INTO voter_events (citizen_id, event_date, event, from_constituency_id, to_constituency_id)
+        VALUES (NEW.citizen_id,
+                CASE WHEN NEW.registration_date IS DISTINCT FROM OLD.registration_date THEN NEW.registration_date
+                     ELSE sim_today() END,
+                'MOVED', from_id, to_id);
+    ELSE
+        INSERT INTO voter_events (citizen_id, event_date, event, from_constituency_id)
+        VALUES (OLD.citizen_id, sim_today(), 'REMOVED', from_id);
+    END IF;
+    RETURN NULL;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS voter_events ON voters;
+CREATE TRIGGER voter_events AFTER INSERT OR DELETE OR UPDATE OF address_id ON voters
+    FOR EACH ROW EXECUTE FUNCTION record_voter_event();
+
+-- The aggregate statistics' changes between two dates look citizens up by the date they were born or died
+CREATE INDEX IF NOT EXISTS idx_births_date ON births(date);
+CREATE INDEX IF NOT EXISTS idx_citizen_died ON citizen(died);
+
 -- The members of parliament on a date: for each constituency, the winner of its latest contest whose election was
 -- declared by then, unless they had left a vacancy, by dying or resigning, that wasn't filled by then, see
 -- docs/spec/elections.md. Elections loaded without a declaration time count from their polling day

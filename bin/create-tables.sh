@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 # Create tables in the Voters database from SQL files.
-# Version: 1.4
+# Version: 1.5
 # Author: Gemini (Daemon Consulting Software Engineer)
 
 set -euo pipefail
@@ -33,6 +33,7 @@ declare -A TABLE_DEPENDENCIES=(
     ["votes"]="candidates voters"
     ["vacancies"]="candidates"
     ["sim"]="elections citizen sim-clock"
+    ["voter-events"]="voters constituencies con-postcodes sim-clock"
 )
 
 function usage() {
@@ -206,6 +207,7 @@ else
         "votes.sql"
         "vacancies.sql"
         "sim.sql"
+        "voter-events.sql"
         "extras.sql"
     )
 fi

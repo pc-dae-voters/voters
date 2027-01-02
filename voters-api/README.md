@@ -179,6 +179,9 @@ The other endpoints:
 | Method and path | Does |
 | --- | --- |
 | `GET /api/statistics` | The number of records in each table, voters on the open register, and living, male and female citizens |
+| `GET /api/statistics/citizens?groupBy=NATION,AGE_BAND&asOf=&constituencyId=&nation=&minAge=&maxAge=&sex=&citizenStatus=&voterStatus=` | Counts of citizens alive on a date, grouped by up to two of `CONSTITUENCY`, `NATION`, `AGE_BAND`, `SEX`, `CITIZEN_STATUS` and `VOTER_STATUS`, in the constituencies you can read, see [docs/spec/aggregates.md](../docs/spec/aggregates.md) |
+| `GET /api/statistics/voters?...` | The same for citizens registered to vote, e.g. `?nation=Scotland&minAge=65` |
+| `GET /api/statistics/changes?from=&to=&groupBy=CONSTITUENCY&sort=NET_VOTER_CHANGE_ASC&limit=10` | Births, deaths, registrations, moves in and out, removals and the net change in registered voters between two dates, by constituency or nation |
 | `GET /api/voters/citizen/{citizenId}` | A citizen's voter registration |
 | `PUT /api/voters/{id}/open-register?onOpenRegister=true` | Adds a voter to, or removes them from, the open register |
 | `PUT /api/citizens/{id}/deceased?deathDate=yyyy-mm-dd` | Records a citizen's death |

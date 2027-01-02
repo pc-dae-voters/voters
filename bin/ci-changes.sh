@@ -32,7 +32,8 @@ function changed() {
     if grep -Eq "$1" <<<"${files}"; then echo true; else echo false; fi
 }
 
-java="$(changed '^(pom\.xml|mvnw|\.mvn/|voters-api/|simulator/api/|newrelic/)')"
+# voters-api's tests run the schema's SQL, bin/create-tables.sh's files, on an embedded PostgreSQL
+java="$(changed '^(pom\.xml|mvnw|\.mvn/|voters-api/|simulator/api/|newrelic/|db/.*\.sql|bin/create-tables\.sh)')"
 go="$(changed '^go/')"
 ui="$(changed '^(simulator/ui/|voters-api/src/main/resources/static/|tests/ui/)')"
 db="$(changed '^(db/|bin/|voters-cli/|tests/(bin|db)/|newrelic/)')"
