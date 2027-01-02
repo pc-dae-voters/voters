@@ -35,6 +35,11 @@ public class AccessControl {
      */
     public static final Set<String> OWN_RESOURCES = Set.of("citizens", "births", "marriages", "voters", "addresses", "users");
 
+    /**
+     * The chat service's resource, READ nationally in the chat scope lets a user use it, see canChat.
+     */
+    public static final String CHAT = "chat";
+
     private static final Duration CACHE_TTL = Duration.ofMinutes(1);
 
     private record Tables(List<Scope> scopes, Map<Integer, Role> roles, Set<Integer> constituencies, Instant loaded) {
@@ -186,6 +191,13 @@ public class AccessControl {
             access = access.union(nationally ? Access.allExcept(listed) : Access.only(listed));
         }
         return access;
+    }
+
+    /**
+     * Whether the user may use the chat service, READ of the chat resource everywhere, which only the chat scope gives.
+     */
+    public boolean canChat(VoterPrincipal user) {
+        return access(user, CHAT, Operation.READ).isAll();
     }
 
     /**

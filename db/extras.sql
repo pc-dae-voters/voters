@@ -148,3 +148,12 @@ INSERT INTO scopes (name, description, constituency_scoped, default_role_id, res
  '{"simulator": ["READ", "UPDATE"]}')
 ON CONFLICT (name) DO UPDATE SET description = EXCLUDED.description,
     constituency_scoped = EXCLUDED.constituency_scoped, resources = EXCLUDED.resources;
+
+-- The chat scope: national READ in it lets a user use the chat service, see docs/spec/access-control.md. No one has it
+-- by default, the API gives it to its reader user, and load-test-people.py to the real people whose entry in
+-- test-people.json has "chat": true
+INSERT INTO scopes (name, description, constituency_scoped, default_role_id, resources) VALUES
+('chat', 'Use the chat service', FALSE, NULL, '{"chat": ["READ"]}')
+ON CONFLICT (name) DO UPDATE SET description = EXCLUDED.description,
+    constituency_scoped = EXCLUDED.constituency_scoped, default_role_id = EXCLUDED.default_role_id,
+    resources = EXCLUDED.resources;
