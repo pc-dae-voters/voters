@@ -56,8 +56,9 @@ Access control:
 | Variable | Default | Description |
 | --- | --- | --- |
 | `VOTERS_ADMIN_USERNAME` | `admin` | The administrator added when the API starts, if it doesn't exist. If the database's tables don't exist yet, e.g. on the EKS cluster before the manager VM has created them, the API tries again every `VOTERS_BOOTSTRAP_RETRY` until they do |
-| `VOTERS_BOOTSTRAP_RETRY` | `PT1M` | How often the API tries again to add the administrator, and the simulator's user, if it couldn't, an ISO 8601 duration |
-| `VOTERS_ADMIN_PASSWORD` | A random password, logged | The administrator's password. If it's set, it always wins: the API resets the administrator's password to it when it starts, signing it out everywhere, and refuses to change it through the API. If it isn't, the random password can be changed |
+| `VOTERS_BOOTSTRAP_RETRY` | `PT1M` | How often the API tries again to add the administrator, the reader and the simulator's user, if it couldn't, and keeps the reader's and the real people's passwords the same as the administrator's, an ISO 8601 duration |
+| `VOTERS_ADMIN_PASSWORD` | A random password, logged | The administrator's password, and the reader's and the real people's. If it's set, it always wins: the API resets the administrator's password to it when it starts, and the reader's and the real people's to the administrator's within `VOTERS_BOOTSTRAP_RETRY`, signing them out everywhere, and refuses to change them through the API. If it isn't, the random password can be changed, and the reader's and the real people's are left as they are |
+| `VOTERS_READER_USERNAME` | `reader` | The read-only user added when the API starts, with `READ` nationally in every scope, the chat's included, and nothing else, and the administrator's password |
 | `VOTERS_JWT_SECRET` | The `auth_keys` table's newest key | The key tokens are signed with, at least 32 bytes, base64 or text |
 | `VOTERS_TOKEN_TTL` | `PT8H` | How long tokens are valid for, an ISO 8601 duration |
 | `VOTERS_MAX_TOKEN_TTL` | `P30D` | The longest a sign in can ask for |
@@ -112,7 +113,8 @@ Every request to `/api/**` needs a bearer token, except signing in. Sign in with
 | Who | Username | Password |
 | --- | --- | --- |
 | Administrator | `admin` | `VOTERS_ADMIN_PASSWORD`, see [Configuration](#configuration) |
-| Test administrator, Paul Carlton | `paul.carlton` | `password-<citizen id>`, see [the test people](../docs/spec/access-control.md#test-people) |
+| Read-only user | `reader` | The administrator's, `VOTERS_ADMIN_PASSWORD`, or, if it isn't set, the administrator's random password when the API added the reader, which it logs |
+| Test administrator, Paul Carlton, and the other real people | `paul.carlton`, see [the test people](../docs/spec/access-control.md#test-people) | The administrator's when `VOTERS_ADMIN_PASSWORD` is set, otherwise `password-<citizen id>` |
 | Citizen aged 18 or over | Their citizen id, e.g. `115` | `password-<citizen id>`, e.g. `password-115`, until they change it |
 
 | Method and path | Does |
@@ -128,7 +130,9 @@ What a user can do:
 
 - **Citizens** can read their own, and their children under 18's, citizen record, birth record, marriages, voter registration and address, and the reference data, i.e. constituencies, countries, places, names and citizen statuses.
 - **Staff** have roles, `READ`, `UPDATE`, `CREATE`, `DELETE`, `ADMIN`, `GRANT` or `REVOKE`, in scopes, `voters`, `registrars`, `locations`, `citizens` or `users`, nationally or per constituency, set in their user's `context`, e.g. `{"scopes": {"voters": {"national": "READ", "constituencies": [{"id": 218, "role": "ADMIN"}]}}}`.
-- The **administrator**, and Paul Carlton, have every role nationally in every scope.
+- The **administrator**, and Paul Carlton, have every role nationally in every scope, Paul Carlton the `chat` scope's only if his entry in `test-people.json` says `"chat": true`.
+- The **reader**, `reader`, has `READ` nationally in every scope, so it can read everything, and change nothing.
+- The **chat**, the chat service, is only for users with `READ` in the `chat` scope: the reader, the administrator, and the real people whose entry in `test-people.json` says `"chat": true`. `GET /api/auth/me`'s `permissions` has `"chat": ["READ"]` for them.
 - Users with `GRANT` can only grant roles they hold themselves.
 
 Lists only return the records you can read, and `/api/statistics` only counts them. See [docs/spec/access-control.md](../docs/spec/access-control.md) for the scopes, which records are in which constituency, and how access is checked.

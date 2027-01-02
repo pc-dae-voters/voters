@@ -21,6 +21,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Adds the administrator, voters.security.admin-username, default admin, if there isn't a user with that name, and
@@ -34,6 +35,13 @@ import java.util.Map;
  * added too, with that password, which always wins in the same way, and READ, CREATE and UPDATE nationally in the voters,
  * registrars and citizens scopes, so the simulator records births, deaths, marriages, moves and registrations through
  * the API, see docs/spec/elections.md section 10.5.
+ * <p>
+ * The read-only user, voters.security.reader-username, default reader, is added too, and given READ nationally in every
+ * scope, including chat, see docs/spec/access-control.md, on every run, so it has new scopes too. It's added with the
+ * administrator's password. The real people, the users load-test-people.py marks with users.real_person, have the
+ * administrator's password too: when VOTERS_ADMIN_PASSWORD is set, the reader's and the real people's passwords are
+ * reset to it every voters.security.bootstrap-retry if they differ, by copying the administrator's password hash,
+ * which signs them out everywhere, and they can't be changed through the API. When it isn't set, they're left alone.
  * <p>
  * If it can't add them when the API starts, e.g. on the EKS cluster, where the API starts before the manager VM has
  * created the tables in the new RDS database, it tries again every voters.security.bootstrap-retry, default a minute,
@@ -52,9 +60,16 @@ public class AdminBootstrap implements ApplicationRunner {
     private final String password;
     private final String simulatorUsername;
     private final String simulatorPassword;
+    private final String readerUsername;
+    /** Whether to add the reader, false if its name is blank, or the administrator's or the simulator's. */
+    private final boolean readerEnabled;
     private volatile boolean adminAdded;
     private volatile boolean simulatorAdded;
+    private volatile boolean readerAdded;
     private volatile boolean failedBefore;
+    private volatile boolean realPeopleFailedBefore;
+    /** The real people's user ids, as of the last run. */
+    private volatile Set<Integer> realPeople = Set.of();
 
     /** The simulator's scopes, each with READ, CREATE and UPDATE nationally. */
     static final List<String> SIMULATOR_SCOPES = List.of("voters", "registrars", "citizens");
@@ -64,7 +79,8 @@ public class AdminBootstrap implements ApplicationRunner {
                           @Value("${voters.security.admin-username:admin}") String username,
                           @Value("${voters.security.admin-password:}") String password,
                           @Value("${voters.security.simulator-username:simulator}") String simulatorUsername,
-                          @Value("${voters.security.simulator-password:}") String simulatorPassword) {
+                          @Value("${voters.security.simulator-password:}") String simulatorPassword,
+                          @Value("${voters.security.reader-username:reader}") String readerUsername) {
         this.userRepository = userRepository;
         this.accessControl = accessControl;
         this.passwordEncoder = passwordEncoder;
@@ -74,20 +90,33 @@ public class AdminBootstrap implements ApplicationRunner {
         this.simulatorUsername = simulatorUsername;
         this.simulatorPassword = simulatorPassword;
         this.simulatorAdded = simulatorPassword.isBlank();
+        this.readerUsername = readerUsername;
+        this.readerEnabled = !readerUsername.isBlank() && !readerUsername.equals(username)
+                && !readerUsername.equals(simulatorUsername);
+        if (!readerUsername.isBlank() && !readerEnabled) {
+            // Otherwise the two would overwrite each other's roles and password on every run
+            log.warn("Not adding the read-only user, its name, voters.security.reader-username, {}, is the "
+                    + "administrator's or the simulator's, choose another", readerUsername);
+        }
+        this.readerAdded = !readerEnabled;
     }
 
     /**
-     * Whether the administrator, and the simulator's user if its password is set, have been added or updated.
+     * Whether the administrator, the reader, and the simulator's user if its password is set, have been added or
+     * updated.
      */
     public boolean isDone() {
-        return adminAdded && simulatorAdded;
+        return adminAdded && simulatorAdded && readerAdded;
     }
 
     /**
-     * Whether the user's password is VOTERS_ADMIN_PASSWORD, so it can't be changed through the API.
+     * Whether the user's password is VOTERS_ADMIN_PASSWORD, or VOTERS_SIMULATOR_PASSWORD, so it can't be changed
+     * through the API: the administrator's, the reader's and the real people's, or the simulator's.
      */
     public boolean isPasswordManaged(User user) {
-        return !password.isBlank() && username.equals(user.getUsername())
+        return !password.isBlank() && (username.equals(user.getUsername())
+                || readerEnabled && readerUsername.equals(user.getUsername())
+                || user.getId() != null && realPeople.contains(user.getId()))
                 || !simulatorPassword.isBlank() && simulatorUsername.equals(user.getUsername());
     }
 
@@ -97,14 +126,13 @@ public class AdminBootstrap implements ApplicationRunner {
     }
 
     /**
-     * Tries again to add the users it couldn't add when the API started, until it has.
+     * Tries again to add the users it couldn't add when the API started, until it has, and keeps the reader's roles, and
+     * its and the real people's passwords, in step with the scopes and the administrator's password.
      */
     @Scheduled(initialDelayString = "${voters.security.bootstrap-retry:PT1M}",
             fixedDelayString = "${voters.security.bootstrap-retry:PT1M}")
     public void retry() {
-        if (!isDone()) {
-            bootstrap();
-        }
+        bootstrap();
     }
 
     synchronized void bootstrap() {
@@ -124,6 +152,17 @@ public class AdminBootstrap implements ApplicationRunner {
             } catch (RuntimeException e) {
                 failed("Can't add the simulator user " + simulatorUsername, e);
             }
+        }
+        if (adminAdded && readerEnabled) {
+            try {
+                transaction.executeWithoutResult(status -> addReader());
+                readerAdded = true;
+            } catch (RuntimeException e) {
+                failed("Can't add the reader user " + readerUsername, e);
+            }
+        }
+        if (adminAdded && !password.isBlank()) {
+            syncRealPeople();
         }
         if (isDone() && failedBefore) {
             failedBefore = false;
@@ -192,6 +231,87 @@ public class AdminBootstrap implements ApplicationRunner {
         admin.setPassword(passwordEncoder.encode(adminPassword));
         admin.setContext(context);
         userRepository.save(admin);
+    }
+
+    /**
+     * Adds the reader, or updates its roles, READ nationally in every scope, and, when VOTERS_ADMIN_PASSWORD is set,
+     * its password, the administrator's.
+     */
+    private void addReader() {
+        User admin = userRepository.findByUsername(username)
+                .orElseThrow(() -> new IllegalStateException("the administrator user " + username + " doesn't exist"));
+        Map<String, Object> context = readerContext(accessControl.scopes());
+        accessControl.parse(context);
+
+        User reader = userRepository.findByUsername(readerUsername).orElse(null);
+        if (reader == null) {
+            reader = new User();
+            reader.setUsername(readerUsername);
+            reader.setContext(context);
+            reader.setPassword(admin.getPassword());
+            userRepository.save(reader);
+            log.info("Added the read-only user {}, its password is the administrator's", readerUsername);
+            return;
+        }
+        if (!context.equals(reader.getContext())) {
+            reader.setContext(context);
+            log.info("Gave the read-only user {} READ nationally in every scope", readerUsername);
+        }
+        if (!password.isBlank() && !admin.getPassword().equals(reader.getPassword())) {
+            reader.setPassword(admin.getPassword());
+            reader.setTokenVersion(reader.getTokenVersion() + 1);
+            log.info("Set the read-only user {}'s password to the administrator's, signing it out everywhere",
+                    readerUsername);
+        }
+    }
+
+    /**
+     * The reader's context, READ nationally in every scope and nothing else.
+     */
+    static Map<String, Object> readerContext(List<Scope> scopeList) {
+        if (scopeList.isEmpty()) {
+            throw new IllegalStateException("the scopes table is empty, see db/scopes.sql");
+        }
+        Map<String, Object> scopes = new LinkedHashMap<>();
+        for (Scope scope : scopeList) {
+            scopes.put(scope.getName(), Map.of("national", List.of("READ")));
+        }
+        Map<String, Object> context = new LinkedHashMap<>();
+        context.put("scopes", scopes);
+        return context;
+    }
+
+    /**
+     * Sets the real people's passwords to the administrator's, copying its hash, and notes who they are, for
+     * isPasswordManaged. Logs the first failure, e.g. users.real_person doesn't exist as bin/upgrade-db.sh hasn't run
+     * yet, as a warning, and the rest at debug.
+     */
+    private void syncRealPeople() {
+        try {
+            Integer changed = transaction.execute(status -> {
+                String hash = userRepository.findByUsername(username).map(User::getPassword)
+                        .orElseThrow(() -> new IllegalStateException("the administrator user " + username + " doesn't exist"));
+                int n = userRepository.setRealPeoplesPassword(hash);
+                realPeople = Set.copyOf(userRepository.findRealPersonIds());
+                return n;
+            });
+            if (changed != null && changed > 0) {
+                log.info("Set {} real people's passwords to the administrator's, signing them out everywhere", changed);
+            }
+            if (realPeopleFailedBefore) {
+                realPeopleFailedBefore = false;
+                log.info("Keeping the real people's passwords the same as the administrator's again");
+            }
+        } catch (RuntimeException e) {
+            if (realPeopleFailedBefore) {
+                log.debug("Can't set the real people's passwords to the administrator's, trying again: {}", e.getMessage());
+            } else {
+                log.warn("Can't set the real people's passwords to the administrator's, trying again every "
+                        + "voters.security.bootstrap-retry, if the users table has no real_person column run "
+                        + "bin/upgrade-db.sh: {}", e.getMessage());
+            }
+            realPeopleFailedBefore = true;
+        }
     }
 
     private void addSimulator() {

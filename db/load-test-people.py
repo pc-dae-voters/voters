@@ -128,32 +128,87 @@ def record_surname_change(cursor, person, citizen, spouse, married):
                        (citizen, married, details))
 
 
+# The chat scope, national READ in it lets a user use the chat service, see db/extras.sql
+CHAT_SCOPE = "chat"
+
+
 def all_roles_context(cursor):
-    """Every role nationally in every scope, see db/roles.sql and db/scopes.sql."""
+    """Every role nationally in every scope but chat, see db/roles.sql and db/scopes.sql, the chat is only for the
+    people whose entry says "chat": true."""
     cursor.execute("SELECT name FROM roles ORDER BY id")
     roles = [r[0] for r in cursor.fetchall()]
     cursor.execute("SELECT name FROM scopes ORDER BY id")
-    return {"scopes": {s[0]: {"national": roles} for s in cursor.fetchall()}}
+    return {"scopes": {s[0]: {"national": roles} for s in cursor.fetchall() if s[0] != CHAT_SCOPE}}
 
 
-def add_user(cursor, citizen, person, rounds):
-    """Adds the person's user, or renames the one sync_citizen_users added, and makes admins administrators."""
+def chat_scope_exists(cursor):
+    cursor.execute("SELECT 1 FROM scopes WHERE name = %s", (CHAT_SCOPE,))
+    return cursor.fetchone() is not None
+
+
+def wants_chat(person):
+    """Whether the person's entry gives them the chat, "chat": true, default false."""
+    chat = person.get("chat", False)
+    if not isinstance(chat, bool):
+        raise ValueError(f"{person.get('key')}'s chat must be true or false, not {chat!r}")
+    return chat
+
+
+def user_context(cursor, person, current, chat_scope):
+    """The person's user's context: every role in every scope for admins, otherwise their current roles, with national
+    READ in the chat scope if their entry says "chat": true, and without the chat scope if it doesn't."""
+    if person.get("admin"):
+        context = all_roles_context(cursor)
+    else:
+        context = dict(current or {})
+        scopes = context.get("scopes")
+        if isinstance(scopes, list):
+            # A list of objects, which the API merges, see security/Grants.java
+            merged = {}
+            for entry in scopes:
+                merged.update(entry)
+            scopes = merged
+        context["scopes"] = dict(scopes or {})
+    scopes = context["scopes"]
+    scopes.pop(CHAT_SCOPE, None)
+    if wants_chat(person):
+        if chat_scope:
+            scopes[CHAT_SCOPE] = {"national": "READ"}
+        else:
+            print(f"Warning: there is no {CHAT_SCOPE} scope, so {person.get('key')} can't be given the chat, "
+                  f"run bin/upgrade-db.sh", file=sys.stderr)
+    if not scopes:
+        del context["scopes"]
+    return context
+
+
+def add_user(cursor, citizen, person, rounds, chat_scope=True):
+    """Adds the person's user, or renames the one sync_citizen_users added, marks it as a real person's, whose
+    password the API keeps the same as the administrator's, makes admins administrators, and gives the chat to the
+    people whose entry says "chat": true, and takes it away from the others."""
     username = person.get("username") or str(citizen)
-    context = all_roles_context(cursor) if person.get("admin") else None
-    cursor.execute("SELECT id, username FROM users WHERE citizen_id = %s", (citizen,))
+    cursor.execute("SELECT id, username, context FROM users WHERE citizen_id = %s", (citizen,))
     row = cursor.fetchone()
     if row:
-        user_id, current = row
+        user_id, current, current_context = row
+        context = user_context(cursor, person, current_context, chat_scope)
         if current != username:
             cursor.execute("UPDATE users SET username = %s WHERE id = %s", (username, user_id))
-        if context is not None:
+        if context != (current_context or {}):
             cursor.execute("UPDATE users SET context = %s WHERE id = %s", (Json(context), user_id))
+        cursor.execute("UPDATE users SET real_person = TRUE WHERE id = %s AND NOT real_person", (user_id,))
         return False
+    context = user_context(cursor, person, None, chat_scope)
     cursor.execute("""
-        INSERT INTO users (username, citizen_id, password, context)
-        VALUES (%s, %s, crypt(%s, gen_salt('bf', %s)), %s)""",
-                   (username, citizen, f"password-{citizen}", rounds, Json(context or {})))
+        INSERT INTO users (username, citizen_id, password, context, real_person)
+        VALUES (%s, %s, crypt(%s, gen_salt('bf', %s)), %s, TRUE)""",
+                   (username, citizen, f"password-{citizen}", rounds, Json(context)))
     return True
+
+
+def password_note(citizen):
+    return (f", password password-{citizen}, or the administrator's once the API sets it, "
+            f"when VOTERS_ADMIN_PASSWORD is set")
 
 
 def load(conn, people_file, rounds):
@@ -231,20 +286,32 @@ def load(conn, people_file, rounds):
                 cursor.execute("INSERT INTO sim_excluded_citizens (citizen_id, reason) VALUES (%s, 'test person') "
                                "ON CONFLICT (citizen_id) DO NOTHING", (citizens[person["key"]],))
 
+        chat_scope = chat_scope_exists(cursor)
         for person in people:
             citizen = citizens[person["key"]]
-            added = add_user(cursor, citizen, person, rounds)
+            added = add_user(cursor, citizen, person, rounds, chat_scope)
             username = person.get("username") or citizen
             print(f"{person['firstName']} {person['surname']}: citizen {citizen}, username {username}"
                   f"{', administrator' if person.get('admin') else ''}"
-                  f"{f', password password-{citizen}' if added else ''}")
+                  f"{', chat' if wants_chat(person) and chat_scope else ''}"
+                  f"{password_note(citizen) if added else ''}")
 
 
 def main():
     parser = argparse.ArgumentParser(
+        formatter_class=argparse.RawDescriptionHelpFormatter,
         description="Add the known test people in a JSON file, e.g. /data/test-people.json, with their addresses, "
                     "births, marriages, voter registrations and users. People who already exist, found by their name "
-                    "and date of birth, are kept, so it can be run again.")
+                    "and date of birth, are kept, so it can be run again.",
+        epilog="""Each person's entry in "people" may also have:
+  "username": "<name>"  their user's username, default their citizen id
+  "admin": true         every role nationally in every scope but chat, default false
+  "chat": true          may use the chat service, national READ in the chat scope, default false.
+                        The chat runs on a personal Claude subscription, which mustn't be shared,
+                        so only give it to the subscription's owner
+
+Their users are marked as real people's, users.real_person: when VOTERS_ADMIN_PASSWORD is set, the
+API keeps their passwords the same as the administrator's, otherwise they're password-<citizen id>.""")
     parser.add_argument("--people-file", default="/data/test-people.json", help="the test people, default /data/test-people.json")
     parser.add_argument("--rounds", type=int, default=4, help="the bcrypt cost of new users' passwords, default 4")
     args = parser.parse_args()

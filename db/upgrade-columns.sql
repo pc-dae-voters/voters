@@ -2,3 +2,4 @@
 -- database gets them from the tables' own SQL files. Re-runnable
 ALTER TABLE addresses ADD COLUMN IF NOT EXISTS invented BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE "con-postcodes" ADD COLUMN IF NOT EXISTS invented BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS real_person BOOLEAN NOT NULL DEFAULT FALSE;

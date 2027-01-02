@@ -59,7 +59,8 @@ class AccessControlTest {
                 scope("registrars", true, null, Map.of("births", CRUD, "deaths", List.of("UPDATE"), "citizens", List.of("READ"))),
                 scope("citizens", false, null, Map.of("citizens", CRUD)),
                 scope("users", true, null, Map.of("users", List.of("READ", "CREATE", "UPDATE", "DELETE", "GRANT", "REVOKE"))),
-                scope("reference", false, 1, Map.of("countries", List.of("READ")))));
+                scope("reference", false, 1, Map.of("countries", List.of("READ"))),
+                scope("chat", false, null, Map.of("chat", List.of("READ")))));
         ConstituencyRepository constituencies = mock(ConstituencyRepository.class);
         when(constituencies.findAllIds()).thenReturn(List.of(1, 2, 3, 4, 5));
         accessControl = new AccessControl(scopes, roles, constituencies);
@@ -143,5 +144,34 @@ class AccessControlTest {
                 .isInstanceOf(BadRequestException.class).hasMessageContaining("only has national roles");
         assertThatThrownBy(() -> user(null, "{\"scopes\": {\"voters\": {\"constituencies\": [{\"id\": 99, \"role\": 1}]}}}"))
                 .isInstanceOf(BadRequestException.class).hasMessageContaining("Constituency 99");
+    }
+
+    @Test
+    void theReaderCanReadEverythingAndChangeNothing() throws Exception {
+        VoterPrincipal reader = new VoterPrincipal(1, "reader", null, Set.of(),
+                accessControl.parse(AdminBootstrap.readerContext(accessControl.scopes())));
+        for (String resource : List.of("voters", "addresses", "births", "citizens", "users", "countries", "chat")) {
+            assertThat(accessControl.access(reader, resource, Operation.READ)).as(resource).isEqualTo(Access.ALL);
+            for (Operation operation : List.of(Operation.CREATE, Operation.UPDATE, Operation.DELETE, Operation.GRANT,
+                    Operation.REVOKE)) {
+                assertThat(accessControl.access(reader, resource, operation)).as(resource + " " + operation)
+                        .isEqualTo(Access.NONE);
+            }
+        }
+        assertThat(accessControl.access(reader, "deaths", Operation.UPDATE)).isEqualTo(Access.NONE);
+        assertThat(accessControl.canChat(reader)).isTrue();
+    }
+
+    @Test
+    void onlyUsersWithChatReadCanChat() throws Exception {
+        assertThat(accessControl.canChat(user(42, null))).isFalse();
+        assertThat(accessControl.canChat(user(42, """
+                {"scopes": {"voters": {"national": "ADMIN"}, "users": {"national": ["GRANT", "REVOKE"]}}}"""))).isFalse();
+        assertThat(accessControl.canChat(user(42, """
+                {"scopes": {"chat": {"national": "READ"}}}"""))).isTrue();
+        // The chat scope is national only
+        assertThatThrownBy(() -> user(42, """
+                {"scopes": {"chat": {"constituencies": [{"id": 1, "role": "READ"}]}}}"""))
+                .isInstanceOf(BadRequestException.class);
     }
 }

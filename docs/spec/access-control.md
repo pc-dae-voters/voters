@@ -10,6 +10,8 @@ How the voters API implements [design.md](design.md): users, roles and scopes, s
 - Every request to `/api/**` needs a bearer token, from `POST /api/auth/login`, except signing in. The web UI shows a sign in screen and `voters-cli login` saves a token.
 - Every living citizen aged 18 or over is a user, with the username `<citizen id>` and the password `password-<citizen id>`. They can read their own records and their children's under 18.
 - Administrators, and citizens given roles, have roles in **scopes**: `voters`, `registrars`, `locations`, `citizens` and `users`, nationally or per constituency.
+- The read-only user, `reader`, has `READ` nationally in every scope. It and the real people, the test people, have the administrator's password, see [Passwords](#passwords).
+- Only users with `READ` in the `chat` scope may use the chat service.
 - `security.AccessControlAspect` applies each user's access to the services' operations. Lists only return the records the user can read, and changes outside their access are rejected and rolled back.
 
 ## Tables
@@ -18,7 +20,7 @@ How the voters API implements [design.md](design.md): users, roles and scopes, s
 | --- | --- | --- |
 | `roles` | `db/roles.sql` | `id`, `name`, `permissions`, the operations the role allows, `description` |
 | `scopes` | `db/scopes.sql` | `name`, `description`, `constituency_scoped`, `default_role_id`, `resources`, the resources the scope covers and the operations allowed on each |
-| `users` | `db/users.sql` | `username`, `citizen_id`, `password`, a bcrypt hash, `context`, the user's roles, `token_version`, and the `sync_citizen_users` function |
+| `users` | `db/users.sql` | `username`, `citizen_id`, `password`, a bcrypt hash, `context`, the user's roles, `token_version`, `real_person`, set for the test people's users, see [Passwords](#passwords), and the `sync_citizen_users` function |
 | `auth_keys` | `db/auth-keys.sql` | The key tokens are signed with |
 
 The design's "groups" are the scopes. The `scopes` table defines what each scope can do, so a scope can be added, or changed, without changing the API. For example, to let a new `electoral-officers` scope read voters and addresses per constituency:
@@ -56,6 +58,7 @@ The API caches the roles, scopes and constituencies for a minute.
 | `reference` | National only | `constituencies`, `countries`, `places`, `first-names`, `surnames`, `citizen-statuses`, and `parties`, `elections`, `contests`, `candidates`, `vacancies` and `parliament`, read. Its default role, `READ`, is given to every signed in user |
 | `elections` | Yes | `elections`, `parties`, `candidates`, all operations, `contests`, `vacancies`, read. Elections and parties are in no constituency, so only national roles manage them; a constituency's roles manage its contests' candidates |
 | `simulator` | National only | `simulator`, read and update: the simulator's clock, workers, rates, forecasts and exclusions, checked by `sim-api`, see [simulator/README.md](../../simulator/README.md) |
+| `chat` | National only | `chat`, read: using the chat service. No default role. The reader and the administrator have it, and the real people whose entry in `test-people.json` says `"chat": true`, see [Test people](#test-people). `AccessControl.canChat` checks it, and `GET /api/auth/me`'s `permissions` has `"chat": ["READ"]` for users who have it |
 
 Voting needs no role: a citizen who can vote in a contest votes as themselves, `POST /api/ballot`, see [elections.md](elections.md) section 7.3. `deaths` is recording a citizen's death, `PUT /api/citizens/{id}/deceased`. A user's role only allows an operation on a resource if the scope allows it too, e.g. `ADMIN` in `voters` only lets them read citizens.
 
@@ -134,6 +137,10 @@ Giving a user roles needs the `GRANT` role in the `users` scope, and taking them
 
 - Passwords are bcrypt hashes. `sync_citizen_users` hashes citizens' initial passwords with cost 4, so loading large populations is quick, and the API rehashes a password with cost 10 when its user signs in.
 - The `admin` user is added when the API starts, if it doesn't exist, and given every role nationally in every scope on every start, so it has new scopes and roles too. Its password is `VOTERS_ADMIN_PASSWORD`, which always wins: the API resets the administrator's password to it on every start if it differs, revoking its tokens, and refuses to change it through the API. If it isn't set, the administrator is added with a random password, which is logged once, and can be changed.
+- The read-only user, `reader`, `VOTERS_READER_USERNAME`, is added when the API starts too, with the administrator's password, and given `READ` nationally in every scope, the `chat` scope's included, on every run, so it has new scopes too, and no other role.
+- The real people are the users `load-test-people.py` adds for the test people, which it marks with `users.real_person`. The API doesn't map the column, so it still starts on a database `bin/upgrade-db.sh` hasn't added it to, and logs a warning.
+- When `VOTERS_ADMIN_PASSWORD` is set, the reader's and the real people's passwords are the administrator's: every `VOTERS_BOOTSTRAP_RETRY`, default a minute, the API copies the administrator's password hash to them if theirs differs, revoking their tokens, and refuses to change their passwords through the API. A real person added by the loader has `password-<citizen id>` until then. When it isn't set, their passwords are left as they are.
+- Sharing the administrator's password means anyone who knows the reader's, or a real person's, password knows the administrator's. That was accepted for convenience, see issue #74. `VOTERS_ADMIN_PASSWORD`, the `voters-db` secret's `ADMIN_PASSWORD` on a cluster, is the one place to change all of them.
 
 ## Keeping users in step with citizens
 
@@ -151,15 +158,16 @@ Citizens without a birth record aren't added, as their age is unknown. Deleting 
 
 | Person | Username | Born | Address | Roles |
 | --- | --- | --- | --- | --- |
-| Paul Carlton | `paul.carlton` | 13 May 1961, Gillingham, Kent | 11 Wyndham Road, Salisbury, SP1 3AA | Every role nationally in every scope |
+| Paul Carlton | `paul.carlton` | 13 May 1961, Gillingham, Kent | 11 Wyndham Road, Salisbury, SP1 3AA | Every role nationally in every scope, `chat` only if his entry says `"chat": true` |
 | Paula Carlton, née Ryan | `paula.carlton` | 17 July 1963, Salisbury | 11 Wyndham Road, Salisbury, SP1 3AA | Citizen |
 | Olivia Carlton, Paul and Paula's daughter | `olivia.carlton` | 11 November 1994, Salisbury | 30 Kempster Close, Abingdon, OX14 3UU | Citizen |
 
-Their password is `password-<citizen id>`, which the loader prints, until they change it. Paul and Paula married on 23 August 1992, when Paula changed her surname from Ryan, recorded as a citizen change, as `load-synthetic-people.py` records them. The places table's Gillingham is both the Kent and Dorset towns, so Paul's birth place is a separate place, Gillingham, Kent. Their voter registrations are from their 18th birthdays.
+Their users are marked as real people's, so their password is the administrator's when `VOTERS_ADMIN_PASSWORD` is set, see [Passwords](#passwords), otherwise `password-<citizen id>`, which the loader prints, until they change it. A person's entry may say `"admin": true`, for every role nationally in every scope but `chat`, and `"chat": true`, for `READ` in the `chat` scope, default false, which the loader takes away again when the entry no longer says so. The chat service runs on a personal Claude subscription, which mustn't be shared with other people, so only give `chat` to the subscription's owner. `python3 db/load-test-people.py --help` lists the fields. Paul and Paula married on 23 August 1992, when Paula changed her surname from Ryan, recorded as a citizen change, as `load-synthetic-people.py` records them. The places table's Gillingham is both the Kent and Dorset towns, so Paul's birth place is a separate place, Gillingham, Kent. Their voter registrations are from their 18th birthdays.
 
 ## Known limitations
 
 - The initial passwords, `password-<citizen id>`, are predictable, as the design asks. Real use needs citizens to change them, or a different way of issuing them.
 - There's no limit on sign in attempts.
+- The reader and the real people share the administrator's password when `VOTERS_ADMIN_PASSWORD` is set.
 - The access restrictions are subqueries on voters, births and addresses. They were tested on the kind cluster's data subset, about 1,200 citizens, and haven't been measured on a full population.
 - Tokens are kept in the browser's `localStorage`, so a script injected into the web UI could read them.
