@@ -54,7 +54,7 @@ patches:
               voters.pc-dae/settings: "votersTracing=${votersTracing:=},votersTickTraceRatio=${votersTickTraceRatio:=}"
   - target:
       kind: Deployment
-      name: voters-mcp
+      name: (voters-mcp|voters-chat)
     patch: |
       apiVersion: apps/v1
       kind: Deployment
@@ -189,7 +189,7 @@ patches:
   # votersTraceRatio, as the Spring apps', a trace the caller started, e.g. the chat service's, keeps its decision
   - target:
       kind: Deployment
-      name: voters-mcp
+      name: (voters-mcp|voters-chat)
     patch: |
       - op: add
         path: /spec/template/spec/containers/0/env/-

@@ -32,6 +32,9 @@ for dir in "${ROOT_DIR}"/go/cmd/*/; do
     grep -q -- "CMD=${cmd} " <<< "${out}" || fail "go/cmd/${cmd} isn't built by any image"
 done
 grep -q -- "CMD=voters-mcp .*-t example.test/voters-mcp:test go" <<< "${out}" || fail "voters-mcp isn't built from go/cmd/voters-mcp: ${out}"
+# voters-chat is built from go/chat.Dockerfile, which adds Claude Code
+grep -q -- "docker build -f go/chat.Dockerfile --build-arg CMD=voters-chat .*-t example.test/voters-chat:test go" <<< "${out}" ||
+    fail "voters-chat isn't built from go/chat.Dockerfile and go/cmd/voters-chat: ${out}"
 
 # An unknown image is refused
 if "${ROOT_DIR}/bin/build-images.sh" --dry-run --images voters-nothing > /dev/null 2>&1; then

@@ -28,7 +28,7 @@ on:
         description: The image to build
         required: true
         type: choice
-        options: [voters-api, voters-db, voters-loader, voters-election-manager, voters-sim-engine, voters-sim-api, voters-mcp]
+        options: [voters-api, voters-db, voters-loader, voters-election-manager, voters-sim-engine, voters-sim-api, voters-mcp, voters-chat]
       tag:
         description: The image tag, default <version>-<branch>-<yymmdd-hhmmss>
         required: false
@@ -92,7 +92,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: [voters-api, voters-db, voters-loader, voters-election-manager, voters-sim-engine, voters-sim-api, voters-mcp]
+        image: [voters-api, voters-db, voters-loader, voters-election-manager, voters-sim-engine, voters-sim-api, voters-mcp, voters-chat]
     steps:
       - name: Is this image affected?
         id: affected

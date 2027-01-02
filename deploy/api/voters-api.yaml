@@ -165,6 +165,14 @@ spec:
                 name: sim-api
                 port:
                   name: http
+          # The chat service, see deploy/chat/voters-chat.yaml
+          - path: /api/chat
+            pathType: Prefix
+            backend:
+              service:
+                name: voters-chat
+                port:
+                  name: http
           - path: /
             pathType: Prefix
             backend:

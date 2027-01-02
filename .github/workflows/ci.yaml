@@ -68,6 +68,20 @@ jobs:
       - name: Test that every Go command has an image, built from go/cmd
         working-directory: .
         run: tests/bin/build-images-test.sh
+      # voters-chat runs Claude Code: test it with the version go/chat.Dockerfile puts in the image, against a fake of
+      # the Claude API, a fake voters-api and the real voters-mcp, see go/internal/chat/claudecode_test.go. It needs no
+      # credential and sends nothing to Anthropic
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test the chat with the image's Claude Code, which refuses built-in tools and calls voters-mcp as the user
+        run: |
+          version="$(sed -n 's/^ARG CLAUDE_CODE_VERSION=//p' chat.Dockerfile)"
+          npm install -g --prefix "${RUNNER_TEMP}/claude-code" --no-fund --no-audit "@anthropic-ai/claude-code@${version}"
+          CLAUDE_BIN="$(readlink -f "${RUNNER_TEMP}/claude-code/lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe")"
+          export CLAUDE_BIN
+          "${CLAUDE_BIN}" --version
+          go test -tags claudecode -count=1 ./internal/chat/
       - name: gofmt
         run: |
           unformatted=$(gofmt -l .)

@@ -1,0 +1,122 @@
+# voters-chat, the voters-chat image, see go/cmd/voters-chat and go/internal/chat: the chat panel's service in the voters
+# and simulator web UIs, at https://voters.${dnsSuffix}/api/chat, a path of voters-api's Ingress. It runs Claude Code
+# headless for each question, with voters-mcp's read-only tools only, as the signed in user, whose voters-api token it
+# passes on, and only for users with READ in the chat scope.
+# Its credential is the Claude subscription's OAuth token, CLAUDE_CODE_OAUTH_TOKEN, from the optional
+# claude-code-oauth-token secret, or an API key, ANTHROPIC_API_KEY, from the optional voters-anthropic secret, which
+# the cluster repository's voters app adds. Without either, its pods still start, the chat reports itself
+# unavailable and the UIs hide it. Reloader rolls its pods when either secret changes, as it reads them when it starts.
+# The app's config sets the model, chatModel, default claude-sonnet-5-5, e.g. claude-haiku-5-5, and its effort,
+# chatEffort, default low, strings Flux substitutes, so a change rolls the pods. The limits are the program's defaults,
+# see go/README.md: a number Flux substitutes isn't a string, it would have to come from the app's config ConfigMap.
+# Each question runs a Claude Code process, whose peak was 115 to 145Mi in go/internal/chat's Claude Code tests, so the
+# limit is for CHAT_CONCURRENT, 2, at once, with the server, below the KubeContainerMemoryHigh alert, 70% of the limit
+apiVersion: v1
+kind: Service
+metadata:
+  name: voters-chat
+  namespace: ${nameSpace}
+  labels:
+    app: voters-chat
+spec:
+  type: ClusterIP
+  selector:
+    app: voters-chat
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: voters-chat
+  namespace: ${nameSpace}
+  labels:
+    app: voters-chat
+  annotations:
+    secret.reloader.stakater.com/reload: claude-code-oauth-token,voters-anthropic
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: voters-chat
+  template:
+    metadata:
+      # The cluster's collector scrapes the metrics, see go/internal/health and go/internal/chat
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        prometheus.io/path: /metrics
+      labels:
+        app: voters-chat
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: voters-chat
+          image: ${votersRegistry:=localhost:5001}/voters-chat:${votersChatImageTag:=${votersImageTag:=0.0.1}}
+          imagePullPolicy: Always
+          env:
+            - name: VOTERS_API_URL
+              value: http://voters-api:8080
+            - name: VOTERS_MCP_URL
+              value: http://voters-mcp:8080/mcp
+            - name: CHAT_MODEL
+              value: ${chatModel:=claude-sonnet-5-5}
+            - name: CHAT_EFFORT
+              value: ${chatEffort:=low}
+            - name: CHAT_CONCURRENT
+              value: "2"
+            - name: CLAUDE_CODE_OAUTH_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: claude-code-oauth-token
+                  key: CLAUDE_CODE_OAUTH_TOKEN
+                  optional: true
+            - name: ANTHROPIC_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: voters-anthropic
+                  key: ANTHROPIC_API_KEY
+                  optional: true
+            - name: GOMEMLIMIT
+              value: 100MiB
+          ports:
+            - name: http
+              containerPort: 8080
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 20
+            failureThreshold: 6
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 20m
+              memory: 160Mi
+            limits:
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+          # Each question's empty home and working directory, see go/internal/chat
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi
