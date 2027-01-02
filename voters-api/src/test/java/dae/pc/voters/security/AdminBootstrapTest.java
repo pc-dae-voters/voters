@@ -116,9 +116,14 @@ class AdminBootstrapTest {
 
     @SuppressWarnings("deprecation")
     private AdminBootstrap bootstrap(String adminPassword, String simulatorPassword) {
+        return bootstrap(adminPassword, simulatorPassword, "reader");
+    }
+
+    @SuppressWarnings("deprecation")
+    private AdminBootstrap bootstrap(String adminPassword, String simulatorPassword, String readerUsername) {
         AccessControl accessControl = new AccessControl(scopes, roles, mock(ConstituencyRepository.class));
         return new AdminBootstrap(users, accessControl, NoOpPasswordEncoder.getInstance(), transactions,
-                "admin", adminPassword, "simulator", simulatorPassword, "reader");
+                "admin", adminPassword, "simulator", simulatorPassword, readerUsername);
     }
 
     @Test
@@ -265,5 +270,30 @@ class AdminBootstrapTest {
 
         assertThat(bootstrap.isDone()).isTrue();
         assertThat(bootstrap.isPasswordManaged(user(42, "paul.carlton", "password-42"))).isFalse();
+    }
+
+    @Test
+    void doesNotAddTheReaderUnderTheSimulatorsOrTheAdministratorsName() {
+        AdminBootstrap asSimulator = bootstrap("secret", "sim-secret", "simulator");
+        asSimulator.run(null);
+        asSimulator.retry();
+
+        assertThat(asSimulator.isDone()).isTrue();
+        User simulator = saved.get("simulator");
+        assertThat(simulator.getPassword()).isEqualTo("sim-secret");
+        assertThat(simulator.getTokenVersion()).isZero();
+        assertThat(simulator.getContext()).isEqualTo(Map.of("scopes", Map.of(
+                "voters", Map.of("national", List.of("READ", "CREATE", "UPDATE")),
+                "registrars", Map.of("national", List.of("READ", "CREATE", "UPDATE")),
+                "citizens", Map.of("national", List.of("READ", "CREATE", "UPDATE")))));
+
+        saved.clear();
+        AdminBootstrap asAdmin = bootstrap("secret", "", "admin");
+        asAdmin.run(null);
+        asAdmin.retry();
+
+        assertThat(asAdmin.isDone()).isTrue();
+        assertThat(saved).containsOnlyKeys("admin");
+        assertThat(saved.get("admin").getContext().toString()).contains("CREATE");
     }
 }

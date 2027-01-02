@@ -61,6 +61,8 @@ public class AdminBootstrap implements ApplicationRunner {
     private final String simulatorUsername;
     private final String simulatorPassword;
     private final String readerUsername;
+    /** Whether to add the reader, false if its name is blank, or the administrator's or the simulator's. */
+    private final boolean readerEnabled;
     private volatile boolean adminAdded;
     private volatile boolean simulatorAdded;
     private volatile boolean readerAdded;
@@ -89,7 +91,14 @@ public class AdminBootstrap implements ApplicationRunner {
         this.simulatorPassword = simulatorPassword;
         this.simulatorAdded = simulatorPassword.isBlank();
         this.readerUsername = readerUsername;
-        this.readerAdded = readerUsername.isBlank() || readerUsername.equals(username);
+        this.readerEnabled = !readerUsername.isBlank() && !readerUsername.equals(username)
+                && !readerUsername.equals(simulatorUsername);
+        if (!readerUsername.isBlank() && !readerEnabled) {
+            // Otherwise the two would overwrite each other's roles and password on every run
+            log.warn("Not adding the read-only user, its name, voters.security.reader-username, {}, is the "
+                    + "administrator's or the simulator's, choose another", readerUsername);
+        }
+        this.readerAdded = !readerEnabled;
     }
 
     /**
@@ -106,7 +115,7 @@ public class AdminBootstrap implements ApplicationRunner {
      */
     public boolean isPasswordManaged(User user) {
         return !password.isBlank() && (username.equals(user.getUsername())
-                || !readerUsername.isBlank() && readerUsername.equals(user.getUsername())
+                || readerEnabled && readerUsername.equals(user.getUsername())
                 || user.getId() != null && realPeople.contains(user.getId()))
                 || !simulatorPassword.isBlank() && simulatorUsername.equals(user.getUsername());
     }
@@ -144,7 +153,7 @@ public class AdminBootstrap implements ApplicationRunner {
                 failed("Can't add the simulator user " + simulatorUsername, e);
             }
         }
-        if (adminAdded && !readerUsername.isBlank() && !readerUsername.equals(username)) {
+        if (adminAdded && readerEnabled) {
             try {
                 transaction.executeWithoutResult(status -> addReader());
                 readerAdded = true;

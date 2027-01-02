@@ -113,7 +113,7 @@ Every request to `/api/**` needs a bearer token, except signing in. Sign in with
 | Who | Username | Password |
 | --- | --- | --- |
 | Administrator | `admin` | `VOTERS_ADMIN_PASSWORD`, see [Configuration](#configuration) |
-| Read-only user | `reader` | The administrator's, `VOTERS_ADMIN_PASSWORD` |
+| Read-only user | `reader` | The administrator's, `VOTERS_ADMIN_PASSWORD`, or, if it isn't set, the administrator's random password when the API added the reader, which it logs |
 | Test administrator, Paul Carlton, and the other real people | `paul.carlton`, see [the test people](../docs/spec/access-control.md#test-people) | The administrator's when `VOTERS_ADMIN_PASSWORD` is set, otherwise `password-<citizen id>` |
 | Citizen aged 18 or over | Their citizen id, e.g. `115` | `password-<citizen id>`, e.g. `password-115`, until they change it |
 
