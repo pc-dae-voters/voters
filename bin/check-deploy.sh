@@ -21,7 +21,7 @@
 # Relic agent and native memory, stays below the cluster's KubeContainerMemoryHigh alert, 70% of the limit, see #55, #62.
 # Run by CI, see .github/workflows/ci.yaml
 # Usage: bin/check-deploy.sh [<folder>...], default deploy/kind deploy/eks. Needs kubectl, flux, kubeconform and yq
-# Version: 1.10
+# Version: 1.11
 
 set -euo pipefail
 
@@ -37,7 +37,7 @@ fi
 export appName=voters nameSpace=voters dnsSuffix=kubernetes.local.internal ingressClassName=traefik storageClass=standard
 
 # The apps whose metrics the cluster's collector scrapes, see the apps' pod templates' prometheus.io annotations
-SCRAPED="voters-api sim-api election-manager sim-manager sim-worker voters-mcp"
+SCRAPED="voters-api sim-api election-manager sim-manager sim-worker voters-mcp voters-chat"
 # The apps that send traces, and those that can load the New Relic Java agent
 TRACED="${SCRAPED}"
 NEW_RELIC="voters-api sim-api"
@@ -51,7 +51,7 @@ SPRING_MEMORY="voters-api=1024 sim-api=768"
 # Each voters image's tag variable, which falls back to votersImageTag
 IMAGE_TAGS="voters-api=votersApiImageTag voters-db=votersDbImageTag voters-loader=votersLoaderImageTag
 voters-election-manager=votersElectionManagerImageTag voters-sim-engine=votersSimEngineImageTag
-voters-sim-api=votersSimApiImageTag voters-mcp=votersMcpImageTag"
+voters-sim-api=votersSimApiImageTag voters-mcp=votersMcpImageTag voters-chat=votersChatImageTag"
 
 # A CPU quantity, e.g. 250m, 0.5 or 2, in millicores, or nothing when it isn't one
 function millicores() {

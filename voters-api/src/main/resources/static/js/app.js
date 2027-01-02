@@ -554,7 +554,19 @@ async function renderClock() {
   renderClock.timer = setTimeout(renderClock, 60000);
 }
 
+// The chat panel, js/chat.js, for the signed in user, if they may use the chat and it's available
+let chat = null;
+let chatFor = null;
+function renderChat() {
+  const key = me && token ? `${me.username} ${token}` : null;
+  if (key === chatFor) return;
+  chat?.destroy();
+  chatFor = key;
+  chat = key && window.mountChat ? window.mountChat({ token: () => token, user: me, onSignedOut: signedOut }) : null;
+}
+
 function renderUser() {
+  renderChat();
   renderClock();
   const el = document.getElementById('user');
   el.innerHTML = me ? `<a href="#/account" title="Your account">${esc(me.name)}</a><button type="button" id="sign-out">Sign out</button>` : '';

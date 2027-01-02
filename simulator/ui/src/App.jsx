@@ -2,6 +2,7 @@
 //   #/clock  #/workers  #/population  #/elections  #/elections/<id>  #/voting  #/exclusions
 import { useCallback, useEffect, useState } from 'react';
 import { request, sim, token, whenSignedOut, fmtRate, SignedOut } from './api.js';
+import Chat from './Chat.jsx';
 import ClockPage from './pages/ClockPage.jsx';
 import WorkersPage from './pages/WorkersPage.jsx';
 import PopulationPage from './pages/PopulationPage.jsx';
@@ -105,6 +106,7 @@ export default function App() {
   const ops = user.permissions?.simulator || [];
   const canUpdate = ops.includes('UPDATE');
   const signOut = () => { token.clear(); setUser(null); setMessage(null); };
+  const chatSignedOut = detail => { token.clear(); setUser(null); setMessage(detail || 'Sign in again'); };
   const current = PAGES.some(([p]) => p === page) ? page : 'clock';
 
   let body;
@@ -135,6 +137,7 @@ export default function App() {
         </nav>
         <main className="content">{body}</main>
       </div>
+      <Chat user={user} onSignedOut={chatSignedOut} />
     </>
   );
 }

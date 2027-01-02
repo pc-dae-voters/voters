@@ -1,9 +1,9 @@
 > **Confidentiality:** Internal
 > **Document Status:** DRAFT - REVIEWED BY AI
 
-# The Go election manager, simulation engine and MCP server
+# The Go election manager, simulation engine, MCP server and chat service
 
-One Go module, three binaries. The election manager and simulation engine share the database, clock and model code; voters-mcp, the MCP server, only calls voters-api and sim-api, see [voters-mcp, the MCP server](#voters-mcp-the-mcp-server). They follow [docs/spec/elections.md](../docs/spec/elections.md), sections 8 to 10.
+One Go module, four binaries. The election manager and simulation engine share the database, clock and model code; voters-mcp, the MCP server, only calls voters-api and sim-api, see [voters-mcp, the MCP server](#voters-mcp-the-mcp-server), and voters-chat, the chat service, runs Claude Code with voters-mcp's tools, see [voters-chat, the chat service](#voters-chat-the-chat-service). They follow [docs/spec/elections.md](../docs/spec/elections.md), sections 8 to 10.
 
 | Binary | Image | Deployed as | What it does |
 | --- | --- | --- | --- |
@@ -11,6 +11,7 @@ One Go module, three binaries. The election manager and simulation engine share 
 | `cmd/sim-engine --mode=manager` | `voters-sim-engine` | `sim-manager` Deployment, [deploy/sim](../deploy/sim) | Splits the constituencies into ranges, scales the workers, creates each simulated day's tasks and totals them, caps the clock on polling day, locks forecasts, and projects seats for the simulator UI |
 | `cmd/sim-engine --mode=worker` | `voters-sim-engine` | `sim-worker` StatefulSet, scaled by the manager | Runs its range's daily tasks, the population changes and nominations, and casts the simulated ballots on polling day |
 | `cmd/voters-mcp` | `voters-mcp` | `voters-mcp` Deployment and ClusterIP Service, [deploy/mcp](../deploy/mcp) | A read-only MCP server over voters-api and sim-api, for Claude agents, acting as the caller with their token |
+| `cmd/voters-chat` | `voters-chat`, from `go/chat.Dockerfile`, with Claude Code | `voters-chat` Deployment and Service, at `/api/chat` on the voters Ingress, [deploy/chat](../deploy/chat) | The web UIs' chat panel's service: answers questions with Claude Code and voters-mcp's tools, as the signed in user |
 
 Both managers hold a Postgres advisory lock, so a second replica waits. Every binary serves `/healthz`, `/readyz` and Prometheus `/metrics` on `--listen`, with `prometheus/client_golang`, which the cluster's collector scrapes, from the pods' `prometheus.io` annotations. The metrics are named `election_manager_*`, `sim_manager_*` or `sim_worker_*`, with the Go runtime's and the process's: `errors_total`, `leader`, `last_tick_seconds` and `tick_seconds` (`task_seconds` for the worker), a histogram, and the election manager's `status_changes_total{status}`, `elections{status}`, `vacancies_total` and `by_elections_total`, the sim manager's `lag_days`, `workers` and `processing_stopped`, 1 while processing is stopped on failed tasks, and the worker's `tasks_total`, `events_total{event}`, `votes_total`, `assigned`, `api_votes_total{outcome}` and its calls to the voters API, `api_requests_total{call}`, `api_request_errors_total{call}` and the histogram `api_request_seconds{call}`.
 
@@ -35,6 +36,7 @@ Both managers hold a Postgres advisory lock, so a second replica waits. Every bi
 | `internal/health` | The health and metrics endpoints |
 | `internal/votersapi` | The client of voters-api, and of sim-api, whose calls pass on the trace context and correlation id |
 | `internal/votersmcp` | voters-mcp's tools, their bounds, and the check that each request carries a token |
+| `internal/chat` | voters-chat: runs Claude Code for each question with only voters-mcp's tools, streams the answer, checks the user may chat, and the limits |
 
 ## Building and testing
 
@@ -119,11 +121,39 @@ The token is valid for 8 hours by default, `login --expires-in-hours` for longer
 go run ./cmd/voters-mcp --listen :8090 --voters-api http://localhost:8080 --sim-api http://localhost:8082
 ```
 
+## voters-chat, the chat service
+
+`cmd/voters-chat` is the service behind the chat panel of the voters and simulator web UIs, `js/chat.js`, #71: users ask questions about the register and the simulation in plain English, and Claude answers them with voters-mcp's read-only tools. It serves `GET /api/chat/status` and `POST /api/chat`, on the voters Ingress's host, and `/healthz`, `/readyz` and `/metrics` on `--listen`, `:8080`.
+
+For each question it runs Claude Code, headless, `claude -p --output-format stream-json`, as the agents do, on the Claude subscription's OAuth token, `CLAUDE_CODE_OAUTH_TOKEN`, from the optional `claude-code-oauth-token` secret, or an API key, `ANTHROPIC_API_KEY`, from the optional `voters-anthropic` secret. Claude Code is locked down to the voters tools:
+
+- one MCP server, voters-mcp, `VOTERS_MCP_URL`, with the signed in user's voters-api token in its `Authorization` header, written for the question to a file only the service can read, `--strict-mcp-config`, and only its tools allowed, `--allowedTools mcp__voters__*`
+- no built-in tool, `--tools ""` and `--restricted`, and every built-in tool named in `--disallowedTools` too, so a question, or text in the data, can't make it run a command, read a file or fetch a page. `claudecode_test.go` checks a Bash, Read and WebFetch call are refused
+- an empty home and working directory of its own, no settings, `--setting-sources ""`, no memory, session or slash commands, `--permission-mode dontAsk`, and none of the service's environment but its credential. The question goes on its standard input, not its arguments
+
+`POST /api/chat` takes `{"question": "...", "history": [{"role": "user"|"assistant", "text": "..."}]}` with the user's token as a bearer token. It checks `GET /api/auth/me`: only users with `READ` in the chat scope may chat, #74, others get 403, as the subscription mustn't be shared. It streams server-sent events: `delta`, the answer's text, `tool`, the name of a tool Claude called, and, last, `done` or `error`, with a reason and message.
+
+The limits, the program's flags or variables: 20 questions a user an hour, `CHAT_PER_USER_PER_HOUR`, 12 tool calls a question, `CHAT_MAX_TOOL_CALLS`, after which Claude Code is stopped, 2,000,000 tokens a day for the service, `CHAT_DAILY_TOKENS`, 2 questions at once, `CHAT_CONCURRENT`, a 2,000 character question and 20 earlier turns or 24,000 characters in all, and 3 minutes a question. The model is `CHAT_MODEL`, `claude-sonnet-5-5` by default, and its effort `CHAT_EFFORT`, `low`, set by the app's config's `chatModel` and `chatEffort`, e.g. `chatModel: claude-haiku-5-5`.
+
+The chat is unavailable, `GET /api/chat/status` says so and why, and the UIs hide the panel, when it has no credential, when the day's tokens are used, and, after a question hits them, for 15 minutes after the usage limit, a 429, or an hour after a failed sign in or too little API credit. Claude Code retries a failed request up to ten times; voters-chat stops it at once on those errors, and after 3 retries of any other, so there's no retry loop.
+
+It never logs a question or an answer, they may hold personal data, only the request's ids, the outcome, the tools' names and the token counts. Its metrics are `voters_chat_requests_total{outcome}`, the histogram `voters_chat_request_seconds{outcome}`, `voters_chat_tokens_total{model,outcome}`, `voters_chat_tool_calls_total{tool}`, other for any name that isn't a voters tool's, and `voters_chat_available`. Each answer is a `chat answer` span with its outcome, tool calls and tokens.
+
+The image is `go/chat.Dockerfile`: the Go binary and Claude Code's native binary, from the npm package for the image's platform, at the version `CLAUDE_CODE_VERSION` pins, about 340 MB. CI's go job runs `go test -tags claudecode ./internal/chat/` with that version, against a fake of the Claude API, a fake voters-api and the real voters-mcp, which needs no credential. Each question's Claude Code process peaked at 115 to 145 MiB in those tests, so the pod's memory limit is 512Mi, for two at once.
+
+Run it locally against APIs on localhost, with Claude Code installed and signed in, e.g. `claude setup-token`'s token in `CLAUDE_CODE_OAUTH_TOKEN`:
+
+```bash
+go run ./cmd/voters-mcp --listen :8090 --voters-api http://localhost:8080 --sim-api http://localhost:8082 &
+go run ./cmd/voters-chat --listen :8091 --voters-api http://localhost:8080 --mcp http://localhost:8090/mcp
+```
+
 ## Known limitations
 
 - Marriages only match partners within a worker's range (D15).
 - The default death rates assume a realistic age structure. The loaders' synthetic people have ages spread evenly from 18 to 90, so about 3% of them die in a simulated year, and the population slowly falls. Lower `deaths.gompertzA` to compensate.
 - voters-mcp has no tool yet for voters-api's aggregate endpoints, #70, which will get one when they've merged. The caller's token is passed as a header, so a client must be configured with it, and again when it expires.
+- voters-chat's limits are per pod, in memory, and start again when it restarts. It shares the Claude subscription's usage limits with the agents. Its answers are only as good as voters-mcp's tools, and Claude can be wrong. It's been tested with the real Claude Code against a fake of the Claude API, not yet against Claude itself in a cluster.
 - Days are processed one after another, about a second each on the kind cluster's data, so a large jump of the clock takes a while to catch up. The simulator UI shows the lag.
 
 ---
@@ -134,14 +164,14 @@ go run ./cmd/voters-mcp --listen :8090 --voters-api http://localhost:8080 --sim-
 |---|---|
 | AI Involvement | Drafted |
 | AI Model | Claude Opus 5.5 (claude-opus-5-5) |
-| AI Platform | Claude Code, VS Code extension (Anthropic); the voters-mcp update, Claude Code, GitHub Actions agent |
+| AI Platform | Claude Code, VS Code extension (Anthropic); the voters-mcp and voters-chat updates, Claude Code, GitHub Actions agent |
 | Human Accountable | Paul Carlton |
-| Date of Generation | 10 December 2026, updated 01 January 2027 for voters-mcp, #69 |
+| Date of Generation | 10 December 2026, updated 01 January 2027 for voters-mcp, #69, and 02 January 2027 for voters-chat, #71 |
 | Document Status | DRAFT - REVIEWED BY AI |
 | Human Oversight Record | Unreviewed |
 | Personal Data Flag | No personal data. |
 | Intended Audience | Developers of the voters project |
-| Known Limitations | Describes release 0.1.0, and voters-mcp from release 1.4.0. Timings were measured on a 66,000-citizen local database. voters-mcp was tested with fakes of the APIs, and run against voters-api and sim-api on a local database with no data loaded, not yet in a cluster or with Claude Code. |
+| Known Limitations | Describes release 0.1.0, and voters-mcp from release 1.4.0. Timings were measured on a 66,000-citizen local database. voters-mcp was tested with fakes of the APIs, and run against voters-api and sim-api on a local database with no data loaded, not yet in a cluster or with Claude Code. voters-chat, from release 1.6.0, was tested with the real Claude Code against fakes of the Claude API and voters-api, not against Claude itself or in a cluster. |
 | Confidentiality Classification | INTERNAL |
 | Version | 0.1.0 |
 
@@ -152,3 +182,5 @@ go run ./cmd/voters-mcp --listen :8090 --voters-api http://localhost:8080 --sim-
 | IDR-003 | Add Tracing to voter processes, issue #45, and go/internal/tracing | GitHub issue, Code File | Paul Carlton, voters repository | 27 December 2026 | Internal | The Tracing section, drafted by Claude Opus 5.5 on 27 December 2026, unreviewed AI output |
 | IDR-004 | voters-mcp: a read-only MCP server over voters-api and sim-api, acting as the caller, issue #69, raised from #66 | GitHub issue | Claude agent, voters repository | 01 January 2027 | Internal | The voters-mcp section, drafted by Claude Opus 5.5 on 01 January 2027, unreviewed AI output |
 | IDR-005 | The MCP Go SDK v1.9.1, github.com/modelcontextprotocol/go-sdk | Software | Model Context Protocol project | 01 January 2027 | Public | The server, its streamable HTTP transport and tool schemas |
+| IDR-006 | voters-chat: a Claude chat service and chat panel, issue #71, and its design change, https://github.com/pc-dae-voters/voters/issues/71#issuecomment-8308509756 | GitHub issue | Claude agent, voters repository, for Paul Carlton | 02 January 2027 | Internal | The voters-chat section, drafted by Claude Opus 5.5 on 02 January 2027, unreviewed AI output |
+| IDR-007 | Claude Code 2.1.352, its `claude --help` and stream-json output | Software | Anthropic | 02 January 2027 | Public | The flags that lock it down, its events and retries, measured in the tests |

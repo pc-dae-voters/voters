@@ -59,7 +59,7 @@ async function load(hash) {
   dom.window.open = url => opened.push(url);
   dom.window.scrollTo = () => {};
   dom.window.localStorage.setItem('voters-token', 'test-token');
-  for (const script of ['refsearch.js', 'chamber.js', 'app.js']) {
+  for (const script of ['refsearch.js', 'chamber.js', 'chat.js', 'app.js']) {
     dom.window.eval(fs.readFileSync(path.join(STATIC, 'js', script), 'utf8'));
   }
   await wait(20);

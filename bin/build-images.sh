@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 
-# Build the voters-api, voters-db, voters-loader, voters-election-manager, voters-sim-engine, voters-sim-api and voters-mcp
-# images and push them to the kind cluster's local registry, or another
+# Build the voters-api, voters-db, voters-loader, voters-election-manager, voters-sim-engine, voters-sim-api, voters-mcp
+# and voters-chat images and push them to the kind cluster's local registry, or another
 # registry, e.g. Docker Hub for the EKS cluster
-# Version: 1.5
+# Version: 1.6
 # Author: Paul Carlton (mailto:paul.carlton@dae.mn)
 
 set -euo pipefail
@@ -13,7 +13,7 @@ function usage() {
     echo "       [--restart] [--debug]" >&2
     echo "This script builds the voters-api image, the API and web UI, the voters-db image, PostgreSQL with the" >&2
     echo "voters schema, the voters-loader image, the loaders, which load the data mounted in its Job, and the election" >&2
-    echo "manager's, simulator's and MCP server's images, and pushes them to the kind cluster's local registry, see" >&2
+    echo "manager's, simulator's, MCP server's and chat service's images, and pushes them to the kind cluster's local registry, see" >&2
     echo "deploy/kind/README.md. CD pushes them to Docker Hub, as this does for the EKS cluster's voters-api image:" >&2
     echo "  ${0} --registry docker.io/paulcarltondae --platform linux/amd64,linux/arm64 --images voters-api" >&2
     echo "  --tag <tag>             Image tag, default the voters-api version in voters-api/pom.xml" >&2
@@ -21,7 +21,7 @@ function usage() {
     echo "  --platform <platforms>  Comma separated platforms to build a multi-platform image for, e.g." >&2
     echo "                          linux/amd64,linux/arm64, default this machine's" >&2
     echo "  --images <images>       Comma separated images to build, default voters-api,voters-db,voters-loader," >&2
-    echo "                          voters-election-manager,voters-sim-engine,voters-sim-api,voters-mcp" >&2
+    echo "                          voters-election-manager,voters-sim-engine,voters-sim-api,voters-mcp,voters-chat" >&2
     echo "  --restart              Delete the pods that use the built images, in the voters namespace, to use them" >&2
     echo "  --dry-run              Check each image's Dockerfile and Go command exist, and print the docker commands" >&2
     echo "                          instead of running them, see tests/bin/build-images-test.sh" >&2
@@ -36,7 +36,7 @@ ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 TAG="$(sed -n '/<artifactId>voters-api<\/artifactId>/{n;s:.*<version>\(.*\)</version>.*:\1:p;}' "${ROOT_DIR}/voters-api/pom.xml")"
 REGISTRY="localhost:${KIND_REGISTRY_PORT:-5001}"
 PLATFORM=""
-IMAGES="voters-api,voters-db,voters-loader,voters-election-manager,voters-sim-engine,voters-sim-api,voters-mcp"
+IMAGES="voters-api,voters-db,voters-loader,voters-election-manager,voters-sim-engine,voters-sim-api,voters-mcp,voters-chat"
 RESTART=false
 DRY_RUN=false
 NAMESPACE="voters"
@@ -63,7 +63,7 @@ fi
 IFS=, read -r -a images <<<"${IMAGES}"
 for image in "${images[@]}"; do
     case "${image}" in
-        voters-api|voters-db|voters-loader|voters-election-manager|voters-sim-engine|voters-sim-api|voters-mcp) ;;
+        voters-api|voters-db|voters-loader|voters-election-manager|voters-sim-engine|voters-sim-api|voters-mcp|voters-chat) ;;
         *) echo "Unknown image ${image}" >&2; usage ;;
     esac
 done
@@ -73,18 +73,21 @@ for image in "${images[@]}"; do
     context="${ROOT_DIR}"
     case "${image}" in
         voters-api) dockerfile="voters-api/Dockerfile" ;;
-        # The Go images, each built from go/Dockerfile with its command, go/cmd/<command>
-        voters-election-manager|voters-sim-engine|voters-mcp)
+        # The Go images, each built from go/Dockerfile with its command, go/cmd/<command>, but voters-chat, from
+        # go/chat.Dockerfile, which adds Claude Code
+        voters-election-manager|voters-sim-engine|voters-mcp|voters-chat)
+            dockerfile="go/Dockerfile"
             case "${image}" in
                 voters-election-manager) command=election-manager ;;
                 voters-sim-engine) command=sim-engine ;;
                 voters-mcp) command=voters-mcp ;;
+                voters-chat) command=voters-chat; dockerfile="go/chat.Dockerfile" ;;
             esac
             if [[ ! -d "${ROOT_DIR}/go/cmd/${command}" ]]; then
                 echo "${image}'s command, go/cmd/${command}, doesn't exist" >&2
                 exit 1
             fi
-            dockerfile="go/Dockerfile"; context="${ROOT_DIR}/go"
+            context="${ROOT_DIR}/go"
             build_args=(--build-arg "CMD=${command}" --build-arg "VERSION=${TAG}") ;;
         voters-sim-api) dockerfile="simulator/Dockerfile" ;;
         voters-db) dockerfile="db/Dockerfile" ;;
@@ -120,6 +123,7 @@ if [[ "${RESTART}" == "true" && "${DRY_RUN}" != "true" ]]; then
             voters-sim-engine) apps=(sim-manager sim-worker) ;;
             voters-sim-api) apps=(sim-api) ;;
             voters-mcp) apps=(voters-mcp) ;;
+            voters-chat) apps=(voters-chat) ;;
             *) apps=() ;;
         esac
         for app in ${apps[@]+"${apps[@]}"}; do
